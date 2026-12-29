@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Navbar, type Route } from './components/Navbar';
+import { createRemoteSession, fetchGatewayHealth, type GatewayHealth } from './lib/api';
+import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
+import { loadSessions, saveSession } from './lib/storage';
+import { Architecture } from './views/Architecture';
+import { Dashboard } from './views/Dashboard';
+import { Interview } from './views/Interview';
+import { Landing } from './views/Landing';
+import { Report } from './views/Report';
+import { Setup, type SessionConfig } from './views/Setup';
+
+const INITIAL_HEALTH: GatewayHealth = {
+  online: false,
+  gatewayService: 'checking',
+  inferenceOnline: false,
+  inferenceMode: 'hybrid_fallback',
+  activeModel: 'vokara-star-rubric-v1',
+  rivaConfigured: false,
+  a2fConfigured: false,
+  uptimeSec: 0,
+  totalRequests: 0,
+};
+
+const ROUTE_PATHS: Record<Route, string> = {
+  landing: '/',
+  setup: '/setup',
+  interview: '/session',
+  dashboard: '/studio',
+  report: '/report',
+  architecture: '/architecture',
+};
+
+function routeFromPath(pathname: string): Route {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const match = (Object.entries(ROUTE_PATHS) as Array<[Route, string]>).find(([, p]) => p === clean);
+  return match ? match[0] : 'landing';
+}
+
+export default function App() {
+  const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname));
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('voxorix_theme_v1') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [initialTrack, setInitialTrack] = useState<string>('technical');
+  const [health, setHealth] = useState<GatewayHealth>(INITIAL_HEALTH);
+  const [sessions, setSessions] = useState<SessionRecord[]>(() => loadSessions());
+  const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
+
+  const [activeSession, setActiveSession] = useState<{
+    id: string;
+    config: SessionConfig;
+    questions: QuestionItem[];
+  } | null>(null);
+
+  const navigate = useCallback((next: Route) => {
+    setRoute(next);
+    const targetPath = ROUTE_PATHS[next] || '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ route: next }, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => setRoute(routeFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('voxorix_theme_v1', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    let alive = true;
+    const poll = () => {
+      fetchGatewayHealth().then((h) => {
+        if (alive) setHealth(h);
+      });
+    };
+    poll();
+    const id = window.setInterval(poll, 10000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const handleQuickTrack = useCallback(
+    (trackId: string) => {
+      setInitialTrack(trackId);
+      navigate('setup');
+    },
+    [navigate]
+  );
+
+  const handleStartSession = useCallback(
+    async (cfg: SessionConfig) => {
+      const remote = await createRemoteSession({
+        role_title: cfg.role,
+        track: cfg.track,
+        difficulty: cfg.difficulty,
+        length: cfg.length,
+        style: cfg.style,
+        mode: cfg.mode,
+        company_name: cfg.companyName,
+        context: cfg.context,
+      });
+
+      const id = remote?.session_id || `vk-local-${Date.now()}`;
+      const questions: QuestionItem[] =
+        remote?.questions && Array.isArray(remote.questions) && remote.questions.length
+          ? remote.questions
+          : buildLocalQuestions(cfg.role, cfg.track, cfg.length, cfg.style, cfg.mode, cfg.companyName);
+
+      setActiveSession({ id, config: cfg, questions });
+      navigate('interview');
+    },
+    [navigate]
+  );
+
+  const handleFinishSession = useCallback(
+    (answers: EvaluationResult[]) => {
+      if (!activeSession) return;
+      const scored = answers.filter((a) => a && a.score > 0);
+      const avg = scored.length ? Math.round(scored.reduce((s, a) => s + a.score, 0) / scored.length) : 0;
+      const record: SessionRecord = {
+        id: activeSession.id,
+        role: activeSession.config.role,
+        track: activeSession.config.track,
+        companyName: activeSession.config.companyName,
+        score: avg,
+        answered: answers.filter(Boolean).length,
+        total: activeSession.questions.length,
+        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        questions: activeSession.questions,
+        answers,
+        provider: answers[0]?.provider || 'local_deterministic',
+      };
+      const updated = saveSession(record);
+      setSessions(updated);
+      setActiveReport(record);
+      setActiveSession(null);
+      navigate('report');
+    },
+    [activeSession, navigate]
+  );
+
+  return (
+    <div className="min-h-screen bg-obsidian text-slate-100">
+      <Navbar
+        route={route}
+        onNavigate={navigate}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        health={health}
+      />
+
+      <main>
+        {route === 'landing' && <Landing onNavigate={navigate} onQuickTrack={handleQuickTrack} />}
+        {route === 'setup' && (
+          <Setup initialTrack={initialTrack} onBack={() => navigate('landing')} onStart={handleStartSession} />
+        )}
+        {route === 'interview' &&
+          (activeSession ? (
+            <Interview
+              sessionId={activeSession.id}
+              config={activeSession.config}
+              questions={activeSession.questions}
+              onFinish={handleFinishSession}
+              onExit={() => navigate('dashboard')}
+            />
+          ) : (
+            <Setup initialTrack={initialTrack} onBack={() => navigate('landing')} onStart={handleStartSession} />
+          ))}
+        {route === 'dashboard' && (
+          <Dashboard
+            sessions={sessions}
+            onStartNew={(track) => {
+              if (track) setInitialTrack(track);
+              navigate('setup');
+            }}
+            onOpenReport={(s) => {
+              setActiveReport(s);
+              navigate('report');
+            }}
+          />
+        )}
+        {route === 'report' &&
+          (activeReport ? (
+            <Report session={activeReport} onBack={() => navigate('dashboard')} />
+          ) : (
+            <Dashboard
+              sessions={sessions}
+              onStartNew={(track) => {
+                if (track) setInitialTrack(track);
+                navigate('setup');
+              }}
+              onOpenReport={(s) => {
+                setActiveReport(s);
+                navigate('report');
+              }}
+            />
+          ))}
+        {route === 'architecture' && <Architecture health={health} />}
+      </main>
+
+      <footer className="no-print border-t border-white/[0.06] py-8 text-center font-mono text-[11px] text-slate-500">
+        Voxorix · Real-Time AI Interview &amp; Communication Studio · voxorix.ai
+      </footer>
+    </div>
+  );
+}

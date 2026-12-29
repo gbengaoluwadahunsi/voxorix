@@ -1,0 +1,21 @@
+services:
+  inference-py:
+    build: ./services/inference-py
+    ports:
+      - "8000:8000"
+    environment:
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_NIM_BASE_URL: ${NVIDIA_NIM_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NVIDIA_NIM_MODEL: ${NVIDIA_NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      NVIDIA_RIVA_URI: ${NVIDIA_RIVA_URI:-}
+      NVIDIA_A2F_URI: ${NVIDIA_A2F_URI:-}
+
+  gateway-go:
+    build: ./services/gateway-go
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      INFERENCE_URL: "http://inference-py:8000"
+    depends_on:
+      - inference-py

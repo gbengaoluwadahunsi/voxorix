@@ -1,0 +1,112 @@
+"""NVIDIA NIM OpenAI-compatible inference client with graceful local fallback."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from typing import Any
+
+import httpx
+
+
+DEFAULT_NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+
+class NvidiaNimClient:
+    """Thin async client for NVIDIA NIM microservices (or any OpenAI-compatible endpoint)."""
+
+    def __init__(self) -> None:
+        self.api_key = os.getenv("NVIDIA_API_KEY", "").strip()
+        self.base_url = os.getenv("NVIDIA_NIM_BASE_URL", DEFAULT_NIM_BASE_URL).rstrip("/")
+        self.model = os.getenv("NVIDIA_NIM_MODEL", DEFAULT_NIM_MODEL).strip()
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.api_key)
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "provider": "nvidia_nim" if self.is_configured else "local_deterministic",
+            "configured": self.is_configured,
+            "base_url": self.base_url,
+            "model": self.model,
+            "mode": "gpu_nim" if self.is_configured else "hybrid_fallback",
+        }
+
+    async def evaluate_answer(
+        self,
+        *,
+        question: str,
+        transcript: str,
+        role_title: str,
+        track: str,
+        company_name: str = "",
+    ) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+
+        system_prompt = (
+            "You are Voxorix's real-time executive interview evaluator. "
+            "Score the candidate answer rigorously using a 5-dimension STAR rubric "
+            "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
+            "Return ONLY valid JSON matching this schema: "
+            '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
+            '"overall":int,"feedback":str,"improved_answer":str,'
+            '"coaching_breakdown":{"what_to_include":str,"how_to_structure":str,"why_it_works":str},'
+            '"coaching_message":str,"follow_up_question":str}'
+        )
+        user_prompt = (
+            f"Track: {track}\nRole: {role_title}\nCompany: {company_name or 'N/A'}\n"
+            f"Question: {question}\nCandidate transcript: {transcript}\n"
+        )
+
+        started = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "temperature": 0.25,
+                        "max_tokens": 900,
+                        "response_format": {"type": "json_object"},
+                        "chat_template_kwargs": {"enable_thinking": False},
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                )
+            if resp.status_code != 200:
+                print(f"[nvidia_nim] HTTP {resp.status_code}: {resp.text[:300]}")
+                return None
+
+            payload = resp.json()
+            raw_content = (payload["choices"][0]["message"].get("content") or "").strip()
+            if not raw_content:
+                print("[nvidia_nim] empty content in response")
+                return None
+            if raw_content.startswith("```"):
+                raw_content = raw_content.strip("`").removeprefix("json").strip()
+            start_idx = raw_content.find("{")
+            end_idx = raw_content.rfind("}")
+            if start_idx != -1 and end_idx != -1:
+                raw_content = raw_content[start_idx : end_idx + 1]
+            raw_content = re.sub(r",\s*([}\]])", r"\1", raw_content)
+            parsed = json.loads(raw_content, strict=False)
+            parsed["_meta"] = {
+                "provider": "nvidia_nim",
+                "model": self.model,
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+            return parsed
+        except Exception as exc:
+            print(f"[nvidia_nim] exception: {exc}")
+            return None

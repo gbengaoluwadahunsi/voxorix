@@ -1,0 +1,188 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --c-obsidian: 248 250 252;
+  --c-surface: 255 255 255;
+  --c-elevated: 241 245 249;
+}
+
+html.dark {
+  color-scheme: dark;
+  --c-obsidian: 7 9 13;
+  --c-surface: 14 19 27;
+  --c-elevated: 20 27 38;
+}
+
+html,
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+  min-height: 100vh;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+html.dark,
+html.dark body {
+  background-color: #07090d;
+  color: #f1f5f9;
+}
+
+.studio-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+html.dark .studio-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 4px 24px -6px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .glass-panel {
+  background: rgba(14, 19, 27, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+/* Explicit light-mode overrides for surface, text, and form controls */
+html:not(.dark) .bg-obsidian,
+html:not(.dark) .bg-obsidian\/80,
+html:not(.dark) .bg-obsidian\/70,
+html:not(.dark) .bg-obsidian\/60 {
+  background-color: #f8fafc !important;
+}
+
+html:not(.dark) header.bg-obsidian\/80 {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+html:not(.dark) .bg-surface,
+html:not(.dark) .bg-surface\/80,
+html:not(.dark) .bg-surface\/60,
+html:not(.dark) .bg-surface\/90 {
+  background-color: #ffffff !important;
+}
+
+html:not(.dark) .bg-elevated {
+  background-color: #f1f5f9 !important;
+}
+
+html:not(.dark) input,
+html:not(.dark) textarea,
+html:not(.dark) select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+html:not(.dark) .text-white {
+  color: #0f172a !important;
+}
+html:not(.dark) .text-slate-100,
+html:not(.dark) .text-slate-200 {
+  color: #1e293b !important;
+}
+html:not(.dark) .text-slate-300 {
+  color: #334155 !important;
+}
+html:not(.dark) .text-slate-400 {
+  color: #475569 !important;
+}
+html:not(.dark) .text-slate-500 {
+  color: #64748b !important;
+}
+html:not(.dark) .text-signal {
+  color: #059669 !important;
+}
+html:not(.dark) .bg-signal {
+  background-color: #10e59b !important;
+  color: #042f2e !important;
+}
+html:not(.dark) [class*='border-white/'] {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+html:not(.dark) [class*='bg-white/'] {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Keep the video interview stage dark in both themes for crisp 3D portrait contrast */
+html:not(.dark) .stage-frame,
+html:not(.dark) .stage-frame .bg-obsidian\/70 {
+  background-color: #090d14 !important;
+  color: #f8fafc !important;
+}
+html:not(.dark) .stage-frame .text-white {
+  color: #f8fafc !important;
+}
+html:not(.dark) .stage-frame .text-slate-300,
+html:not(.dark) .stage-frame .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+html:not(.dark) .stage-frame [class*='border-white/'] {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.panel-lift {
+  transition: transform 240ms var(--ease-out-expo), border-color 240ms var(--ease-out-expo), background-color 240ms var(--ease-out-expo);
+}
+.panel-lift:hover {
+  transform: translateY(-2px);
+  border-color: rgba(16, 229, 155, 0.45);
+}
+
+@keyframes pulseRing {
+  0% { transform: scale(0.96); opacity: 0.7; }
+  50% { transform: scale(1.06); opacity: 0.2; }
+  100% { transform: scale(0.96); opacity: 0.7; }
+}
+.speaking-ring {
+  animation: pulseRing 1.9s ease-in-out infinite;
+}
+
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-enter {
+  animation: fadeSlideUp 420ms var(--ease-out-expo) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaking-ring,
+  .animate-enter {
+    animation: none;
+  }
+  .panel-lift:hover {
+    transform: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
