@@ -25,7 +25,7 @@ services:
       - key: STRIPE_PRICE_ID
         sync: false
       - key: STRIPE_PRICE_LABEL
-        value: "$49 / month"
+        value: "$29 / month"
       - key: STRIPE_PLAN_NAME
         value: Pro Pilot
       - key: APP_BASE_URL

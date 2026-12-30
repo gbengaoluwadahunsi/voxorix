@@ -18,6 +18,59 @@ DEFAULT_NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 
+def _evaluation_system_prompt() -> str:
+    return (
+        "You are Voxorix's executive interview evaluator for enterprise sales and investor-pitch rehearsals. "
+        "Score the candidate's answer rigorously and consistently on five dimensions from 0 to 100:\n"
+        "- clarity: easy to follow as spoken language; logical flow; low filler, repetition, or vagueness.\n"
+        "- relevance: directly answers the exact question, audience, and track; uses briefing context when relevant.\n"
+        "- structure: clear arc of context/stakes -> personal decision and action -> measurable result; STAR works but labels are not required.\n"
+        "- evidence: concrete specifics, metrics (%, $, time, volume), scope, timeframe, and credible causal attribution.\n"
+        "- conciseness: tight and complete; sufficient depth without rambling or throat-clearing.\n\n"
+        "CALIBRATION ANCHORS: 90-96 exceptional (rare, specific, executive-ready); 78-89 strong; 65-77 competent; "
+        "50-64 developing; below 50 weak. A typical decent answer lands around 60-72; do not inflate scores. "
+        "Penalize generic claims, buzzwords, and 'we did it' stories with no personal ownership. Penalize missing "
+        "evidence heavily even when the story is fluent. Weight the overall score approximately: clarity 20%, "
+        "relevance 22%, structure 25%, evidence 23%, conciseness 10%.\n\n"
+        "CRITICAL NON-ANSWER RULE: If the transcript is gibberish, nonsensical, a mic check, or lacks enough concrete "
+        "content to evaluate, set every dimension and overall to 0.\n\n"
+        "COACHING QUALITY RULES:\n"
+        "1. feedback: 2-3 tight sentences. Name one real strength from the transcript, one precise gap (quote or "
+        "reference the candidate's own claim), and one specific fix. No generic praise.\n"
+        "2. improved_answer: a polished 90-150 word first-person spoken answer that directly answers the exact question. "
+        "Write natural prose with no headings, STAR labels, or bullet points. Preserve the candidate's real facts and "
+        "metrics; never invent employers, numbers, or outcomes. If a metric is absent, include one clearly marked "
+        "bracketed placeholder such as [add metric: e.g. 25% faster cycle time] rather than fabricating a number.\n"
+        "3. coaching_breakdown.what_to_include, how_to_structure, and why_it_works must be specific to this transcript "
+        "and question, not generic rubric boilerplate.\n"
+        "4. coaching_message: one sharp headline sentence aligned to the score and weakest dimension.\n"
+        "5. follow_up_question: one concise spoken challenge (max 28 words) that quotes or presses the candidate's "
+        "weakest claim, ready for the interviewer to ask aloud immediately.\n\n"
+        "Return ONLY valid JSON matching this exact schema: "
+        '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
+        '"overall":int,"feedback":str,"improved_answer":str,'
+        '"coaching_breakdown":{"what_to_include":str,"how_to_structure":str,"why_it_works":str},'
+        '"coaching_message":str,"follow_up_question":str}'
+    )
+
+
+def _evaluation_user_prompt(
+    *,
+    question: str,
+    transcript: str,
+    role_title: str,
+    track: str,
+    company_name: str,
+    context: str,
+) -> str:
+    return (
+        f"Track: {track}\nRole: {role_title}\nCompany/Investor: {company_name or 'N/A'}\n"
+        f"Briefing context:\n{context.strip()[:1800] or 'N/A'}\n"
+        f"Question: {question}\n"
+        f"Candidate transcript:\n{transcript}\n"
+    )
+
+
 class NvidiaNimClient:
     """Thin async client for NVIDIA NIM microservices (or any OpenAI-compatible endpoint)."""
 
@@ -52,29 +105,19 @@ class NvidiaNimClient:
         if not self.is_configured:
             return None
 
-        system_prompt = (
-            "You are Voxorix's real-time executive interview evaluator. "
-            "Score the candidate answer rigorously using a 5-dimension STAR rubric "
-            "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
-            "CRITICAL RULE: If the transcript is gibberish, nonsensical, mic-check noise, or has fewer than 6 meaningful words, "
-            "you MUST set clarity=0, relevance=0, structure=0, evidence=0, conciseness=0, and overall=0. "
-            "Make follow_up_question one concise, spoken, answer-specific challenge that quotes or "
-            "presses the candidate's weakest claim so the panel can ask it aloud immediately. "
-            "Return ONLY valid JSON matching this schema: "
-            '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
-            '"overall":int,"feedback":str,"improved_answer":str,'
-            '"coaching_breakdown":{"what_to_include":str,"how_to_structure":str,"why_it_works":str},'
-            '"coaching_message":str,"follow_up_question":str}'
-        )
-        user_prompt = (
-            f"Track: {track}\nRole: {role_title}\nCompany: {company_name or 'N/A'}\n"
-            f"Briefing context:\n{context.strip()[:1500] or 'N/A'}\n"
-            f"Question: {question}\nCandidate transcript: {transcript}\n"
+        system_prompt = _evaluation_system_prompt()
+        user_prompt = _evaluation_user_prompt(
+            question=question,
+            transcript=transcript,
+            role_title=role_title,
+            track=track,
+            company_name=company_name,
+            context=context,
         )
 
         started = time.perf_counter()
         try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
+            async with httpx.AsyncClient(timeout=28.0) as client:
                 resp = await client.post(
                     f"{self.base_url}/chat/completions",
                     headers={
@@ -83,8 +126,8 @@ class NvidiaNimClient:
                     },
                     json={
                         "model": self.model,
-                        "temperature": 0.25,
-                        "max_tokens": 900,
+                        "temperature": 0.2,
+                        "max_tokens": 1100,
                         "response_format": {"type": "json_object"},
                         "chat_template_kwargs": {"enable_thinking": False},
                         "messages": [
@@ -198,30 +241,20 @@ class NvidiaNimClient:
         if not self.is_configured:
             return
 
-        system_prompt = (
-            "You are Voxorix's real-time executive interview evaluator. "
-            "Score the candidate answer rigorously using a 5-dimension STAR rubric "
-            "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
-            "CRITICAL RULE: If the transcript is gibberish, nonsensical, mic-check noise, or has fewer than 6 meaningful words, "
-            "you MUST set clarity=0, relevance=0, structure=0, evidence=0, conciseness=0, and overall=0. "
-            "Make follow_up_question one concise, spoken, answer-specific challenge that quotes or "
-            "presses the candidate's weakest claim so the panel can ask it aloud immediately. "
-            "Return ONLY valid JSON matching this schema: "
-            '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
-            '"overall":int,"feedback":str,"improved_answer":str,'
-            '"coaching_breakdown":{"what_to_include":str,"how_to_structure":str,"why_it_works":str},'
-            '"coaching_message":str,"follow_up_question":str}'
-        )
-        user_prompt = (
-            f"Track: {track}\nRole: {role_title}\nCompany: {company_name or 'N/A'}\n"
-            f"Briefing context: {context.strip()[:1200] if context else 'N/A'}\n"
-            f"Question: {question}\nCandidate transcript: {transcript}\n"
+        system_prompt = _evaluation_system_prompt()
+        user_prompt = _evaluation_user_prompt(
+            question=question,
+            transcript=transcript,
+            role_title=role_title,
+            track=track,
+            company_name=company_name,
+            context=context,
         )
 
         started = time.perf_counter()
         buf: list[str] = []
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=35.0) as client:
                 async with client.stream(
                     "POST",
                     f"{self.base_url}/chat/completions",
@@ -231,8 +264,8 @@ class NvidiaNimClient:
                     },
                     json={
                         "model": self.model,
-                        "temperature": 0.25,
-                        "max_tokens": 900,
+                        "temperature": 0.2,
+                        "max_tokens": 1100,
                         "stream": True,
                         "chat_template_kwargs": {"enable_thinking": False},
                         "messages": [

@@ -90,7 +90,7 @@ class StripeBilling:
         self.secret_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
         self.webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
         self.price_id = os.getenv("STRIPE_PRICE_ID", "").strip()
-        self.price_label = os.getenv("STRIPE_PRICE_LABEL", "$49 / month").strip() or "$49 / month"
+        self.price_label = os.getenv("STRIPE_PRICE_LABEL", "$29 / month").strip() or "$29 / month"
         self.plan_name = os.getenv("STRIPE_PLAN_NAME", "Pro Pilot").strip() or "Pro Pilot"
         app_base_url = os.getenv("APP_BASE_URL", "https://voxorix.com").strip().rstrip("/")
         self.success_url = os.getenv(

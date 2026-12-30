@@ -21,7 +21,7 @@ from providers.auth import generate_token, hash_password, hash_token, verify_pas
 from providers.billing import ACTIVE_SUBSCRIPTION_STATUSES, StripeBilling, subscription_snapshot
 from providers.database import NeonDatabase
 from providers.email_delivery import EmailDelivery
-from providers.evaluator import evaluate_locally, is_substantive_answer
+from providers.evaluator import evaluate_locally, finalize_evaluation, is_substantive_answer
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
 from providers.tinyasr_adapter import TinyAsrAdapter
@@ -894,11 +894,23 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
     if nim_result:
         METRICS["nim_evaluations"] += 1
         meta = nim_result.pop("_meta", {"provider": "nvidia_nim", "model": nim_client.model})
-        result = nim_result
-        result.setdefault("retry_required", result.get("overall", 0) == 0)
+        result = finalize_evaluation(
+            nim_result,
+            req.question_text,
+            req.transcript,
+            req.role_title,
+            req.track,
+            req.company_name,
+        )
     else:
         METRICS["local_evaluations"] += 1
-        result = evaluate_locally(req.question_text, req.transcript, req.role_title)
+        result = evaluate_locally(
+            req.question_text,
+            req.transcript,
+            req.role_title,
+            req.track,
+            req.company_name,
+        )
         meta = {
             "provider": "local_deterministic",
             "model": "voxorix-star-rubric-v1",
@@ -943,7 +955,13 @@ async def evaluate_stream(req: EvaluateRequest) -> StreamingResponse:
             return f"data: {json.dumps(payload)}\n\n"
 
         if not is_substantive_answer(req.transcript):
-            result = evaluate_locally(req.question_text, req.transcript, req.role_title)
+            result = evaluate_locally(
+                req.question_text,
+                req.transcript,
+                req.role_title,
+                req.track,
+                req.company_name,
+            )
             meta = {
                 "provider": "local_deterministic",
                 "model": "voxorix-star-rubric-v1",
@@ -999,11 +1017,23 @@ async def evaluate_stream(req: EvaluateRequest) -> StreamingResponse:
         if nim_result:
             METRICS["nim_evaluations"] += 1
             meta = nim_result.pop("_meta", {"provider": "nvidia_nim", "model": nim_client.model})
-            result = nim_result
-            result.setdefault("retry_required", result.get("overall", 0) == 0)
+            result = finalize_evaluation(
+                nim_result,
+                req.question_text,
+                req.transcript,
+                req.role_title,
+                req.track,
+                req.company_name,
+            )
         else:
             METRICS["local_evaluations"] += 1
-            result = evaluate_locally(req.question_text, req.transcript, req.role_title)
+            result = evaluate_locally(
+                req.question_text,
+                req.transcript,
+                req.role_title,
+                req.track,
+                req.company_name,
+            )
             meta = {
                 "provider": "local_deterministic",
                 "model": "voxorix-star-rubric-v1",

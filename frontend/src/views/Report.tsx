@@ -253,6 +253,30 @@ export function Report({ session, isPro, isSharedView = false, onUpgrade, onRetr
                         <strong className="text-white">Coaching note: </strong>
                         {ans.feedback}
                       </p>
+                      {isPro && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                          <span>Clarity {ans.dimensions.clarity}</span>
+                          <span>Relevance {ans.dimensions.relevance}</span>
+                          <span>Structure {ans.dimensions.structure}</span>
+                          <span>Evidence {ans.dimensions.evidence}</span>
+                          <span>Conciseness {ans.dimensions.conciseness}</span>
+                        </div>
+                      )}
+                      {isPro && ans.improvedAnswer && (
+                        <div className="mt-3 rounded-lg border border-signal/25 bg-signal/[0.06] p-4">
+                          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal">
+                            Model answer
+                          </div>
+                          <p className="mt-2 text-xs leading-relaxed text-slate-200">{ans.improvedAnswer}</p>
+                          {ans.coachingBreakdown?.whatToInclude && (
+                            <div className="mt-3 space-y-1 border-t border-white/[0.08] pt-3 text-[11px] leading-relaxed text-slate-400">
+                              <div><strong className="text-white">Include:</strong> {ans.coachingBreakdown.whatToInclude}</div>
+                              <div><strong className="text-white">Structure:</strong> {ans.coachingBreakdown.howToStructure}</div>
+                              <div><strong className="text-white">Why it works:</strong> {ans.coachingBreakdown.whyItWorks}</div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {ans.delivery && (
                         <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-[10px] uppercase tracking-wider text-slate-500">
                           <span>

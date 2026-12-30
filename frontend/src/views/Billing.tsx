@@ -90,7 +90,7 @@ export function Billing({ user, billing, onSignIn, onRefresh, onBack }: BillingP
   const configured = Boolean(billing?.configured);
   const active = Boolean(billing?.active);
   const planName = billing?.plan_name || 'Pro Pilot';
-  const priceLabel = billing?.price_label || '$49 / month';
+  const priceLabel = billing?.price_label || '$29 / month';
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">

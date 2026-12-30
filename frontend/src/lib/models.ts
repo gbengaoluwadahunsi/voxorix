@@ -134,7 +134,7 @@ export function calibratedBandForScore(score: number): {
   summary: string;
   color: string;
 } {
-  if (score >= 82) {
+  if (score >= 86) {
     return {
       label: 'Offer-Ready · Top Decile',
       percentile: 'Top 10% benchmark',
@@ -142,7 +142,7 @@ export function calibratedBandForScore(score: number): {
       color: '#10E59B',
     };
   }
-  if (score >= 65) {
+  if (score >= 70) {
     return {
       label: 'Competitive · Pass Threshold',
       percentile: 'Top 30% benchmark',
