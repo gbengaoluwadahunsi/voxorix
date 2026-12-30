@@ -92,6 +92,23 @@ export async function createRemoteSession(payload: {
   }
 }
 
+export async function fetchTtsAudio(text: string, interviewerId: string): Promise<string | null> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/tts'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, interviewer_id: interviewerId }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob || blob.size < 200) return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
 export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<{ text: string; provider: string } | null> {
   try {
     const form = new FormData();

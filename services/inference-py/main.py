@@ -10,6 +10,7 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from providers.database import NeonDatabase
@@ -17,6 +18,7 @@ from providers.evaluator import evaluate_locally
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
 from providers.tinyasr_adapter import TinyAsrAdapter
+from providers.tts_adapter import NeuralTtsAdapter
 
 load_dotenv()
 
@@ -37,6 +39,7 @@ app.add_middleware(
 nim_client = NvidiaNimClient()
 riva_adapter = RivaPipelineAdapter()
 tinyasr_adapter = TinyAsrAdapter()
+tts_adapter = NeuralTtsAdapter()
 db = NeonDatabase()
 if db.is_configured:
     db.init_schema()
@@ -197,6 +200,7 @@ async def healthz() -> dict[str, Any]:
         "uptime_sec": round(time.time() - METRICS["started_at"], 1),
         "nvidia_nim": nim_client.status(),
         "tinyasr": tinyasr_adapter.status(),
+        "tts": tts_adapter.status(),
         "database": db.status(),
         "pipeline": riva_adapter.capabilities(),
     }
@@ -272,6 +276,20 @@ async def list_sessions() -> dict[str, Any]:
     if db.is_configured:
         return {"sessions": db.list_recent_sessions(), "source": "neon_postgres"}
     return {"sessions": list(SESSIONS.values())[-20:], "source": "in_memory"}
+
+
+class TtsRequest(BaseModel):
+    text: str
+    interviewer_id: str = "maya"
+
+
+@app.post("/api/v1/tts")
+async def synthesize_tts(req: TtsRequest) -> Response:
+    """Generate natural gender-matched persona voice audio (MP3)."""
+    audio = await tts_adapter.synthesize_mp3(req.text, interviewer_id=req.interviewer_id)
+    if not audio:
+        return Response(status_code=503, content=b"", media_type="audio/mpeg")
+    return Response(content=audio, media_type="audio/mpeg")
 
 
 @app.post("/api/v1/transcribe")
