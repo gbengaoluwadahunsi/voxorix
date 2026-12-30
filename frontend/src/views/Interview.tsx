@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
-import { evaluateRemoteAnswer } from '../lib/api';
+import { evaluateRemoteAnswer, transcribeAudioBlob } from '../lib/api';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
 import { evaluateLocally } from '../lib/scoring';
 import { createRecognizer, speakText, stopSpeaking, type RecognizerHandle } from '../lib/speech';
@@ -22,14 +22,31 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   const [transcript, setTranscript] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [showModel, setShowModel] = useState(false);
   const recRef = useRef<RecognizerHandle | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const current = questions[index];
   const interviewer = getInterviewerById(current?.interviewerId);
   const challenger = INTERVIEWERS.find((p) => p.id !== interviewer.id) || INTERVIEWERS[1];
+
+  const stopCapture = () => {
+    recRef.current?.stop();
+    recRef.current = null;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setIsListening(false);
+  };
 
   useEffect(() => {
     if (!current) return;
@@ -39,36 +56,84 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     });
     return () => {
       stopSpeaking();
-      recRef.current?.stop();
+      stopCapture();
     };
   }, [current?.id]);
 
-  const toggleMic = () => {
+  const toggleMic = async () => {
     if (isListening) {
-      recRef.current?.stop();
-      setIsListening(false);
+      stopCapture();
       return;
     }
     stopSpeaking();
     setIsSpeaking(false);
+
+    let startedAny = false;
+
+    // 1. Live in-browser preview via Web Speech API (if supported)
     const rec = createRecognizer({
       onTranscript: (text) => setTranscript(text),
-      onError: () => setIsListening(false),
-      onEnd: () => setIsListening(false),
+      onError: () => {
+        // Keep MediaRecorder running even if SpeechRecognition fails (e.g. Firefox/Safari)
+      },
+      onEnd: () => {
+        // Handled by stopCapture
+      },
     });
-    if (!rec) {
-      alert('Speech recognition is unavailable in this browser. Type your response directly below.');
+    if (rec) {
+      recRef.current = rec;
+      rec.start();
+      startedAny = true;
+    }
+
+    // 2. Capture raw audio blob for server-side TinyASR transcription on stop
+    if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        audioChunksRef.current = [];
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (evt) => {
+          if (evt.data && evt.data.size > 0) {
+            audioChunksRef.current.push(evt.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          const chunks = audioChunksRef.current;
+          audioChunksRef.current = [];
+          if (!chunks.length) return;
+          const mimeType = recorder.mimeType || 'audio/webm';
+          const blob = new Blob(chunks, { type: mimeType });
+          if (blob.size < 1000) return;
+
+          setIsTranscribing(true);
+          const remote = await transcribeAudioBlob(blob, 'en');
+          if (remote?.text) {
+            setTranscript(remote.text);
+          }
+          setIsTranscribing(false);
+        };
+
+        recorder.start();
+        startedAny = true;
+      } catch {
+        // Mic permission denied or unavailable; rely on SpeechRecognition or text input
+      }
+    }
+
+    if (!startedAny) {
+      alert('Microphone recording is unavailable in this browser. Type your response directly below.');
       return;
     }
-    recRef.current = rec;
     setIsListening(true);
-    rec.start();
   };
 
   const submitAnswer = async () => {
     if (!current || isEvaluating) return;
-    recRef.current?.stop();
-    setIsListening(false);
+    stopCapture();
     stopSpeaking();
     setIsSpeaking(false);
 
@@ -236,7 +301,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 />
                 <div className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-500">
                   <span>{transcript.trim() ? transcript.trim().split(/\s+/).length : 0} words</span>
-                  <span>Aim for 45–90 words</span>
+                  <span>{isTranscribing ? 'Refining transcript...' : 'Aim for 45–90 words'}</span>
                 </div>
               </div>
 
@@ -256,12 +321,12 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
 
                 <button
                   type="button"
-                  disabled={!transcript.trim() || isEvaluating}
+                  disabled={!transcript.trim() || isEvaluating || isTranscribing}
                   onClick={submitAnswer}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-5 py-3 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-1 sm:text-sm"
                 >
-                  {isEvaluating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {isEvaluating ? 'Evaluating...' : 'Evaluate Answer'}
+                  {isEvaluating || isTranscribing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {isTranscribing ? 'Transcribing...' : isEvaluating ? 'Evaluating...' : 'Evaluate Answer'}
                 </button>
               </div>
             </div>
