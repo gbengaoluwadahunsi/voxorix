@@ -182,6 +182,76 @@ export async function logoutUser(): Promise<void> {
   setAuthToken(null);
 }
 
+export interface BillingStatus {
+  provider: string;
+  configured: boolean;
+  webhook_configured: boolean;
+  enforce: boolean;
+  price_label: string;
+  plan_name: string;
+  authenticated: boolean;
+  plan: 'pro' | 'free';
+  active: boolean;
+  status: string;
+  current_period_end: string | null;
+  has_customer: boolean;
+}
+
+export async function fetchBillingStatus(): Promise<BillingStatus | null> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/billing/status'), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as BillingStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function createCheckoutSession(): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/billing/checkout'), {
+      method: 'POST',
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 401) return { ok: false, error: 'Sign in to upgrade to Pro Pilot.' };
+    if (!res.ok) return { ok: false, error: await readError(res, 'Could not start checkout.') };
+    const data = (await res.json()) as { url?: string };
+    if (!data.url) return { ok: false, error: 'Checkout did not return a redirect URL.' };
+    return { ok: true, url: data.url };
+  } catch {
+    return { ok: false, error: 'Could not reach billing. Please try again.' };
+  }
+}
+
+export async function createBillingPortalSession(): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/billing/portal'), {
+      method: 'POST',
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 401) return { ok: false, error: 'Sign in to manage billing.' };
+    if (!res.ok) return { ok: false, error: await readError(res, 'Could not open billing portal.') };
+    const data = (await res.json()) as { url?: string };
+    if (!data.url) return { ok: false, error: 'Billing portal did not return a redirect URL.' };
+    return { ok: true, url: data.url };
+  } catch {
+    return { ok: false, error: 'Could not reach billing. Please try again.' };
+  }
+}
+
+export interface CreateRemoteSessionResult {
+  ok: boolean;
+  session?: { session_id?: string; questions?: QuestionItem[] };
+  error?: string;
+  paymentRequired?: boolean;
+  authRequired?: boolean;
+}
+
 export async function createRemoteSession(payload: {
   role_title: string;
   track: string;
@@ -191,7 +261,7 @@ export async function createRemoteSession(payload: {
   mode: 'SINGLE' | 'PANEL';
   company_name: string;
   context: string;
-}) {
+}): Promise<CreateRemoteSessionResult> {
   try {
     const res = await fetch(apiUrl('/api/v1/sessions'), {
       method: 'POST',
@@ -199,10 +269,17 @@ export async function createRemoteSession(payload: {
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) return null;
-    return await res.json();
+    if (res.status === 402) {
+      return { ok: false, paymentRequired: true, error: await readError(res, 'Pro Pilot subscription required.') };
+    }
+    if (res.status === 401) {
+      return { ok: false, authRequired: true, error: await readError(res, 'Sign in required.') };
+    }
+    if (!res.ok) return { ok: false, error: await readError(res, 'Could not create session.') };
+    const session = (await res.json()) as { session_id?: string; questions?: QuestionItem[] };
+    return { ok: true, session };
   } catch {
-    return null;
+    return { ok: false, error: 'offline' };
   }
 }
 

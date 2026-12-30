@@ -1,16 +1,18 @@
 import { ArrowUpRight, Mic2 } from 'lucide-react';
-import type { AuthUser } from '../lib/api';
+import type { AuthUser, BillingStatus } from '../lib/api';
 import { calibratedBandForScore, TRACKS, type SessionRecord } from '../lib/models';
 
 interface DashboardProps {
   sessions: SessionRecord[];
   user?: AuthUser | null;
+  billing?: BillingStatus | null;
   onSignIn?: () => void;
+  onUpgrade?: () => void;
   onStartNew: (track?: string) => void;
   onOpenReport: (s: SessionRecord) => void;
 }
 
-export function Dashboard({ sessions, user, onSignIn, onStartNew, onOpenReport }: DashboardProps) {
+export function Dashboard({ sessions, user, billing, onSignIn, onUpgrade, onStartNew, onOpenReport }: DashboardProps) {
   const scored = sessions.filter((s) => s.score > 0);
   const avg = scored.length ? Math.round(scored.reduce((a, b) => a + b.score, 0) / scored.length) : 0;
   const best = scored.length ? Math.max(...scored.map((s) => s.score)) : 0;
@@ -28,9 +30,27 @@ export function Dashboard({ sessions, user, onSignIn, onStartNew, onOpenReport }
             Track readiness benchmarks across every simulated loop.
           </p>
           {user ? (
-            <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-signal">
-              Cloud sync active · {user.email}
-            </p>
+            <div className="mt-2 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-signal">
+                Cloud sync active · {user.email}
+              </p>
+              <p className="text-xs text-slate-500">
+                {billing?.active ? (
+                  <span className="font-semibold text-signal">{billing.plan_name || 'Pro Pilot'} active</span>
+                ) : (
+                  <>
+                    Free plan.{' '}
+                    <button
+                      type="button"
+                      onClick={onUpgrade}
+                      className="font-semibold text-signal hover:underline"
+                    >
+                      Upgrade to {billing?.plan_name || 'Pro Pilot'}
+                    </button>
+                  </>
+                )}
+              </p>
+            </div>
           ) : (
             <p className="mt-2 text-xs text-slate-500">
               Sessions save on this device.{' '}

@@ -122,6 +122,31 @@ class NeonDatabase:
                             ADD COLUMN IF NOT EXISTS delivery_json JSONB;
                         """
                     )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS voxorix_billing (
+                            user_id BIGINT PRIMARY KEY REFERENCES voxorix_users(id) ON DELETE CASCADE,
+                            stripe_customer_id TEXT,
+                            stripe_subscription_id TEXT,
+                            status TEXT NOT NULL DEFAULT 'inactive',
+                            price_id TEXT,
+                            current_period_end TIMESTAMPTZ,
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_voxorix_billing_customer
+                            ON voxorix_billing(stripe_customer_id);
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_voxorix_billing_subscription
+                            ON voxorix_billing(stripe_subscription_id);
+                        """
+                    )
             self._ready = True
             return True
         except Exception:
@@ -236,6 +261,87 @@ class NeonDatabase:
             return True
         except Exception:
             logger.exception("delete_auth_token failed")
+            return False
+
+    def _fetch_billing(self, where_sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"""
+                        SELECT user_id, stripe_customer_id, stripe_subscription_id,
+                               status, price_id, current_period_end, updated_at
+                        FROM voxorix_billing
+                        WHERE {where_sql}
+                        LIMIT 1;
+                        """,
+                        params,
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return {
+                "user_id": row[0],
+                "stripe_customer_id": row[1],
+                "stripe_subscription_id": row[2],
+                "status": row[3],
+                "price_id": row[4],
+                "current_period_end": row[5].isoformat() if row[5] else None,
+                "updated_at": row[6].isoformat() if row[6] else None,
+            }
+        except Exception:
+            logger.exception("billing lookup failed")
+            return None
+
+    def get_billing(self, user_id: int) -> dict[str, Any] | None:
+        return self._fetch_billing("user_id = %s", (user_id,))
+
+    def get_billing_by_customer_id(self, customer_id: str) -> dict[str, Any] | None:
+        return self._fetch_billing("stripe_customer_id = %s", (customer_id,))
+
+    def get_billing_by_subscription_id(self, subscription_id: str) -> dict[str, Any] | None:
+        return self._fetch_billing("stripe_subscription_id = %s", (subscription_id,))
+
+    def upsert_billing(
+        self,
+        user_id: int,
+        *,
+        customer_id: str | None = None,
+        subscription_id: str | None = None,
+        status: str = "inactive",
+        price_id: str | None = None,
+        current_period_end: datetime | None = None,
+    ) -> bool:
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO voxorix_billing
+                            (user_id, stripe_customer_id, stripe_subscription_id, status, price_id,
+                             current_period_end, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, NOW())
+                        ON CONFLICT (user_id) DO UPDATE SET
+                            stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, voxorix_billing.stripe_customer_id),
+                            stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, voxorix_billing.stripe_subscription_id),
+                            status = EXCLUDED.status,
+                            price_id = COALESCE(EXCLUDED.price_id, voxorix_billing.price_id),
+                            current_period_end = COALESCE(EXCLUDED.current_period_end, voxorix_billing.current_period_end),
+                            updated_at = NOW();
+                        """,
+                        (user_id, customer_id, subscription_id, status, price_id, current_period_end),
+                    )
+            return True
+        except Exception:
+            logger.exception("upsert_billing failed")
             return False
 
     def save_session(self, session: dict[str, Any], user_id: int | None = None) -> bool:

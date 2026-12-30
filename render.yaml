@@ -12,6 +12,20 @@ services:
         value: 3.12.8
       - key: DATABASE_URL
         sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_PRICE_LABEL
+        value: "$49 / month"
+      - key: STRIPE_PLAN_NAME
+        value: Pro Pilot
+      - key: APP_BASE_URL
+        value: https://voxorix.com
+      - key: VOXORIX_BILLING_ENFORCE
+        value: "true"
       - key: TINYASR_LANGUAGE
         value: en
       - key: TINYASR_THREADS

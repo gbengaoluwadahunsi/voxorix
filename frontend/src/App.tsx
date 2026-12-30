@@ -3,6 +3,7 @@ import { AuthModal } from './components/AuthModal';
 import { Navbar, type Route } from './components/Navbar';
 import {
   createRemoteSession,
+  fetchBillingStatus,
   fetchGatewayHealth,
   fetchMe,
   fetchRemoteSession,
@@ -10,11 +11,13 @@ import {
   logoutUser,
   prefetchTtsAudio,
   type AuthUser,
+  type BillingStatus,
   type GatewayHealth,
 } from './lib/api';
 import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
 import { loadSessions, saveSession } from './lib/storage';
 import { Architecture } from './views/Architecture';
+import { Billing } from './views/Billing';
 import { Dashboard } from './views/Dashboard';
 import { Interview } from './views/Interview';
 import { Landing } from './views/Landing';
@@ -39,6 +42,7 @@ const ROUTE_PATHS: Record<Route, string> = {
   interview: '/session',
   dashboard: '/studio',
   report: '/report',
+  billing: '/billing',
   architecture: '/architecture',
 };
 
@@ -64,6 +68,7 @@ export default function App() {
   const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
   const sessions = [
     ...localSessions,
     ...cloudSessions.filter((cs) => !localSessions.some((ls) => ls.id === cs.id)),
@@ -82,6 +87,11 @@ export default function App() {
       window.history.pushState({ route: next }, '', targetPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const refreshBilling = useCallback(async () => {
+    const next = await fetchBillingStatus();
+    setBilling(next);
   }, []);
 
   useEffect(() => {
@@ -115,29 +125,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    void refreshBilling();
+  }, [refreshBilling]);
+
+  useEffect(() => {
     let alive = true;
     fetchMe().then(async (user) => {
       if (!alive || !user) return;
       setAuthUser(user);
+      void refreshBilling();
       const cloud = await fetchRemoteSessions();
       if (alive) setCloudSessions(cloud);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [refreshBilling]);
 
-  const handleAuthSuccess = useCallback(async (user: AuthUser) => {
-    setAuthUser(user);
-    const cloud = await fetchRemoteSessions();
-    setCloudSessions(cloud);
-  }, []);
+  const handleAuthSuccess = useCallback(
+    async (user: AuthUser) => {
+      setAuthUser(user);
+      const [cloud] = await Promise.all([fetchRemoteSessions(), refreshBilling()]);
+      setCloudSessions(cloud);
+    },
+    [refreshBilling]
+  );
 
   const handleSignOut = useCallback(async () => {
     await logoutUser();
     setAuthUser(null);
     setCloudSessions([]);
-  }, []);
+    void refreshBilling();
+  }, [refreshBilling]);
 
   const handleQuickTrack = useCallback(
     (trackId: string) => {
@@ -149,7 +168,12 @@ export default function App() {
 
   const handleStartSession = useCallback(
     async (cfg: SessionConfig) => {
-      const remote = await createRemoteSession({
+      if (billing?.configured && billing.enforce && !billing.active) {
+        navigate('billing');
+        return;
+      }
+
+      const remoteResult = await createRemoteSession({
         role_title: cfg.role,
         track: cfg.track,
         difficulty: cfg.difficulty,
@@ -160,6 +184,13 @@ export default function App() {
         context: cfg.context,
       });
 
+      if (!remoteResult.ok && (remoteResult.paymentRequired || remoteResult.authRequired)) {
+        void refreshBilling();
+        navigate('billing');
+        return;
+      }
+
+      const remote = remoteResult.ok ? remoteResult.session : undefined;
       const id = remote?.session_id || `vk-local-${Date.now()}`;
       const questions: QuestionItem[] =
         remote?.questions && Array.isArray(remote.questions) && remote.questions.length
@@ -172,7 +203,7 @@ export default function App() {
       setActiveSession({ id, config: cfg, questions });
       navigate('interview');
     },
-    [navigate]
+    [billing, navigate, refreshBilling]
   );
 
   const handleFinishSession = useCallback(
@@ -227,6 +258,7 @@ export default function App() {
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         health={health}
         user={authUser}
+        billing={billing}
         onSignIn={() => setAuthOpen(true)}
         onSignOut={() => void handleSignOut()}
       />
@@ -252,7 +284,9 @@ export default function App() {
           <Dashboard
             sessions={sessions}
             user={authUser}
+            billing={billing}
             onSignIn={() => setAuthOpen(true)}
+            onUpgrade={() => navigate('billing')}
             onStartNew={(track) => {
               if (track) setInitialTrack(track);
               navigate('setup');
@@ -269,7 +303,9 @@ export default function App() {
             <Dashboard
               sessions={sessions}
               user={authUser}
+              billing={billing}
               onSignIn={() => setAuthOpen(true)}
+              onUpgrade={() => navigate('billing')}
               onStartNew={(track) => {
                 if (track) setInitialTrack(track);
                 navigate('setup');
@@ -279,6 +315,15 @@ export default function App() {
               }}
             />
           ))}
+        {route === 'billing' && (
+          <Billing
+            user={authUser}
+            billing={billing}
+            onSignIn={() => setAuthOpen(true)}
+            onRefresh={refreshBilling}
+            onBack={() => navigate('dashboard')}
+          />
+        )}
         {route === 'architecture' && <Architecture health={health} />}
       </main>
 

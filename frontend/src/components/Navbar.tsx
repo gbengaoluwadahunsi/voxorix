@@ -1,7 +1,7 @@
-import { LayoutDashboard, Mic2, Moon, Sparkles, Sun } from 'lucide-react';
-import type { AuthUser, GatewayHealth } from '../lib/api';
+import { CreditCard, LayoutDashboard, Mic2, Moon, Sparkles, Sun } from 'lucide-react';
+import type { AuthUser, BillingStatus, GatewayHealth } from '../lib/api';
 
-export type Route = 'landing' | 'setup' | 'interview' | 'dashboard' | 'report' | 'architecture';
+export type Route = 'landing' | 'setup' | 'interview' | 'dashboard' | 'report' | 'billing' | 'architecture';
 
 interface NavbarProps {
   route: Route;
@@ -10,15 +10,17 @@ interface NavbarProps {
   onToggleTheme: () => void;
   health?: GatewayHealth;
   user?: AuthUser | null;
+  billing?: BillingStatus | null;
   onSignIn?: () => void;
   onSignOut?: () => void;
 }
 
-export function Navbar({ route, onNavigate, theme, onToggleTheme, user, onSignIn, onSignOut }: NavbarProps) {
+export function Navbar({ route, onNavigate, theme, onToggleTheme, user, billing, onSignIn, onSignOut }: NavbarProps) {
   const navItems: Array<{ id: Route; label: string }> = [
     { id: 'landing', label: 'Overview' },
     { id: 'setup', label: 'Practice' },
     { id: 'dashboard', label: 'Studio' },
+    { id: 'billing', label: 'Pricing' },
   ];
 
   return (
@@ -71,6 +73,11 @@ export function Navbar({ route, onNavigate, theme, onToggleTheme, user, onSignIn
 
             {user ? (
               <div className="flex items-center gap-2">
+                {billing?.active && (
+                  <span className="hidden rounded-full border border-signal/40 bg-signal/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-signal sm:inline">
+                    Pro
+                  </span>
+                )}
                 <span className="hidden max-w-[120px] truncate font-mono text-[10px] uppercase tracking-wider text-slate-400 md:inline">
                   {user.name || user.email}
                 </span>
@@ -110,11 +117,12 @@ export function Navbar({ route, onNavigate, theme, onToggleTheme, user, onSignIn
         className="no-print fixed bottom-0 left-0 right-0 z-40 border-t border-white/[0.08] bg-obsidian/95 backdrop-blur-md md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {[
             { id: 'landing' as Route, label: 'Overview', icon: Sparkles, active: route === 'landing' },
             { id: 'setup' as Route, label: 'Practice', icon: Mic2, active: route === 'setup' || route === 'interview' },
             { id: 'dashboard' as Route, label: 'Studio', icon: LayoutDashboard, active: route === 'dashboard' || route === 'report' },
+            { id: 'billing' as Route, label: 'Pricing', icon: CreditCard, active: route === 'billing' },
           ].map(({ id, label, icon: Icon, active }) => (
             <button
               key={id}
