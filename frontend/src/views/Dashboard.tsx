@@ -1,6 +1,5 @@
-import { ArrowRight, BarChart3, Clock, Mic2, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, Mic2 } from 'lucide-react';
 import { calibratedBandForScore, TRACKS, type SessionRecord } from '../lib/models';
-import { ScoreGauge } from '../components/ScoreGauge';
 
 interface DashboardProps {
   sessions: SessionRecord[];
@@ -15,124 +14,119 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
   const band = calibratedBandForScore(avg);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-8">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.09] pb-7">
         <div>
-          <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">Studio Dashboard</div>
-          <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Your readiness cockpit</h1>
+          <h1 className="text-3xl font-extrabold tracking-[-0.03em] text-white sm:text-5xl">
+            Studio{' '}
+            <span className="font-serif font-normal italic text-signal">cockpit.</span>
+          </h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Track readiness benchmarks across every simulated loop.
+          </p>
         </div>
         <button
           type="button"
           onClick={() => onStartNew()}
-          className="inline-flex items-center gap-2 rounded-xl bg-signal px-5 py-2.5 text-sm font-bold text-obsidian hover:scale-[1.02]"
+          className="inline-flex items-center gap-2 rounded-lg bg-ink px-5 py-2.5 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90"
         >
           <Mic2 className="h-4 w-4" />
           New Session
         </button>
       </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[auto_1fr_1fr_1fr]">
-        <div className="glass-panel col-span-2 flex items-center justify-center rounded-2xl p-5 sm:p-6 lg:col-span-1">
-          <ScoreGauge score={avg} size={116} label="Avg Score" />
+      {/* Single hairline-divided summary strip */}
+      <div className="grid grid-cols-2 divide-y divide-white/[0.08] border-b border-white/[0.08] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="py-6 pr-4 sm:px-6 sm:pl-0">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">Average Score</div>
+          <div className="tabular-nums mt-2 font-serif text-5xl leading-none text-white">{avg || '—'}</div>
         </div>
-        <div className="glass-panel rounded-2xl p-4 sm:p-6">
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 sm:text-[11px]">
-            <BarChart3 className="h-4 w-4 text-signal" />
-            Completed
-          </div>
-          <div className="tabular-nums mt-3 text-3xl font-extrabold text-white sm:mt-4 sm:text-4xl">{sessions.length}</div>
-          <div className="mt-1 text-xs text-slate-400">Recorded mock loops</div>
+        <div className="py-6 pl-4 sm:px-6">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">Personal Best</div>
+          <div className="tabular-nums mt-2 font-serif text-5xl leading-none text-white">{best || '—'}</div>
         </div>
-        <div className="glass-panel rounded-2xl p-4 sm:p-6">
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 sm:text-[11px]">
-            <TrendingUp className="h-4 w-4 text-indigoPulse" />
-            Personal Best
-          </div>
-          <div className="tabular-nums mt-3 text-3xl font-extrabold text-white sm:mt-4 sm:text-4xl">{best || '—'}</div>
-          <div className="mt-1 text-xs text-slate-400">Peak 5-axis rubric score</div>
+        <div className="py-6 pr-4 sm:px-6">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">Sessions</div>
+          <div className="tabular-nums mt-2 font-serif text-5xl leading-none text-white">{sessions.length}</div>
         </div>
-        <div className="glass-panel col-span-2 rounded-2xl p-4 sm:p-6 lg:col-span-1">
-          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
-            <Clock className="h-4 w-4 text-sky-400" />
-            Calibration Band
-          </div>
-          <div className="mt-4 text-lg font-bold text-white">{band.label}</div>
-          <button
-            type="button"
-            onClick={() => onStartNew('sales_enablement')}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-signal hover:underline"
-          >
-            Try Enterprise Sales Drill <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+        <div className="py-6 pl-4 sm:px-6 sm:pr-0">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">Readiness Band</div>
+          <div className="mt-3 text-sm font-bold text-white">{band.label}</div>
+          <div className="mt-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">{band.percentile}</div>
         </div>
       </div>
 
-      {/* Quick tracks */}
-      <div className="mt-10">
-        <h2 className="mb-4 text-lg font-bold text-white">Quick launch</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {TRACKS.slice(0, 3).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onStartNew(t.id)}
-              className="glass-panel panel-lift flex items-center justify-between rounded-2xl p-5 text-left"
-            >
-              <div>
-                <div className="text-sm font-bold text-white">{t.title}</div>
-                <div className="mt-1 text-xs text-slate-400">{t.desc}</div>
-              </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-signal" />
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* History */}
-      <div className="mt-10">
-        <h2 className="mb-4 text-lg font-bold text-white">Session history</h2>
-        {sessions.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-10 text-center">
-            <p className="text-sm text-slate-400">
-              No completed sessions yet. Launch your first mock interview to generate your baseline 5-axis report.
-            </p>
-            <button
-              type="button"
-              onClick={() => onStartNew()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-signal px-5 py-2.5 text-sm font-bold text-obsidian"
-            >
-              Start First Session
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {sessions.map((s) => (
+      {/* Two-column lower workspace */}
+      <div className="mt-10 grid gap-10 lg:grid-cols-[1.4fr_1fr] lg:gap-14">
+        {/* Session Ledger */}
+        <div>
+          <h2 className="mb-4 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
+            Recent Sessions
+          </h2>
+          {sessions.length === 0 ? (
+            <div className="border-y border-white/[0.08] py-12">
+              <p className="text-sm text-slate-400">
+                No completed loops yet. Run your first session to capture your baseline readiness score.
+              </p>
               <button
-                key={s.id}
                 type="button"
-                onClick={() => onOpenReport(s)}
-                className="glass-panel panel-lift flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl p-5 text-left"
+                onClick={() => onStartNew()}
+                className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-white underline underline-offset-4 hover:text-signal"
+              >
+                Start first session
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+              {sessions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onOpenReport(s)}
+                  className="group flex w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:bg-surface/60 sm:px-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-white">
+                      {s.role}
+                      {s.companyName ? <span className="font-normal text-slate-400"> · {s.companyName}</span> : null}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                      {TRACKS.find((t) => t.id === s.track)?.title || s.track} · {s.answered}/{s.total} · {s.date}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="tabular-nums font-serif text-2xl text-white">{s.score}</span>
+                    <ArrowUpRight className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Quick Drills */}
+        <div>
+          <h2 className="mb-4 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
+            Jump into a drill
+          </h2>
+          <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
+            {TRACKS.slice(0, 4).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onStartNew(t.id)}
+                className="group flex w-full items-center justify-between gap-3 py-4 text-left transition-colors hover:bg-surface/60 sm:px-2"
               >
                 <div>
-                  <div className="text-sm font-bold text-white">
-                    {s.role}
-                    {s.companyName ? <span className="text-slate-400"> · {s.companyName}</span> : null}
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] uppercase tracking-wider text-slate-400">
-                    {TRACKS.find((t) => t.id === s.track)?.title || s.track} · {s.answered}/{s.total} answered · {s.date}
-                  </div>
+                  <div className="text-sm font-bold text-white">{t.title}</div>
+                  <div className="mt-0.5 text-xs text-slate-400">{t.category}</div>
                 </div>
-                <div className="flex items-center gap-4">
-                  <span className="tabular-nums rounded-lg bg-signal/10 px-3 py-1 font-mono text-sm font-bold text-signal">
-                    {s.score}/100
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
-                </div>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-500 group-hover:text-signal" />
               </button>
             ))}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

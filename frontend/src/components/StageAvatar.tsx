@@ -11,62 +11,47 @@ interface StageAvatarProps {
 
 export function StageAvatar({ interviewer, isSpeaking, isListening, providerLabel }: StageAvatarProps) {
   return (
-    <div className="stage-frame relative overflow-hidden rounded-2xl border border-white/[0.09] bg-surface">
-      <div
-        className="pointer-events-none absolute inset-0 opacity-25"
-        style={{
-          backgroundImage: `url('/assets/interview_bg.png')`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/40 to-transparent" />
+    <div className="stage-frame relative overflow-hidden rounded-xl">
+      <div className="relative">
+        <img
+          src={interviewer.avatar}
+          alt={interviewer.name}
+          className="aspect-[16/10] w-full object-cover object-top sm:aspect-[4/3]"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090c12] via-[#090c12]/15 to-[#090c12]/40" />
 
-      <div className="relative flex flex-col items-center px-4 py-6 sm:px-6 sm:py-10">
-        <div className="mb-4 flex w-full items-center justify-between gap-2 sm:mb-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-obsidian/70 px-3 py-1 font-mono text-[11px] text-slate-300 backdrop-blur-md">
-            <Radio className={`h-3 w-3 ${isListening ? 'text-rose-400' : isSpeaking ? 'text-signal' : 'text-slate-400'}`} />
-            {isListening ? 'LISTENING' : isSpeaking ? 'SPEAKING' : 'STANDBY'}
+        {/* Top broadcast status bar */}
+        <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3.5 sm:p-4">
+          <div className="inline-flex items-center gap-2 rounded-md bg-black/50 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-200 backdrop-blur-md">
+            <Radio
+              className={`h-3 w-3 ${
+                isListening ? 'text-rose-400' : isSpeaking ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            />
+            {isListening ? 'Listening' : isSpeaking ? 'Speaking' : 'On Air'}
           </div>
-          <div className="rounded-full border border-white/[0.1] bg-obsidian/70 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-400 backdrop-blur-md">
+          <div className="rounded-md bg-black/50 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-slate-300 backdrop-blur-md">
             {providerLabel}
           </div>
         </div>
 
-        <div className="relative flex items-center justify-center">
-          {(isSpeaking || isListening) && (
-            <div
-              className="speaking-ring pointer-events-none absolute -inset-3 rounded-full border-2"
-              style={{ borderColor: isListening ? '#FB7185' : interviewer.accent }}
-            />
-          )}
-          <div
-            className="h-32 w-32 overflow-hidden rounded-full border-2 bg-obsidian shadow-2xl sm:h-44 sm:w-44 lg:h-52 lg:w-52"
-            style={{ borderColor: isSpeaking ? interviewer.accent : 'rgba(255,255,255,0.16)' }}
-          >
-            <img
-              src={interviewer.avatar}
-              alt={interviewer.name}
-              className="h-full w-full object-cover object-top"
+        {/* Bottom nameplate + live waveform */}
+        <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4 sm:p-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold tracking-tight text-white sm:text-xl">{interviewer.name}</h2>
+              {isSpeaking && <Volume2 className="h-4 w-4 text-emerald-400" />}
+            </div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-300">
+              {interviewer.title} · {interviewer.style}
+            </p>
+          </div>
+          <div className="w-24 shrink-0 sm:w-32">
+            <Waveform
+              active={isSpeaking || isListening}
+              color={isListening ? '#FB7185' : '#10E59B'}
             />
           </div>
-        </div>
-
-        <div className="mt-6 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <h2 className="text-xl font-bold tracking-tight text-white">{interviewer.name}</h2>
-            {isSpeaking && <Volume2 className="h-4 w-4 text-signal" />}
-          </div>
-          <p className="text-sm text-slate-400">
-            {interviewer.title} · <span className="text-slate-300">{interviewer.style}</span>
-          </p>
-        </div>
-
-        <div className="mt-5 flex w-full justify-center">
-          <Waveform
-            active={isSpeaking || isListening}
-            color={isListening ? '#FB7185' : interviewer.accent}
-          />
         </div>
       </div>
     </div>

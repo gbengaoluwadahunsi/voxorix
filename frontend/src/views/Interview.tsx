@@ -118,18 +118,19 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-      {/* Header bar */}
-      <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-signal sm:text-[11px] sm:tracking-[0.14em]">
-            Q{index + 1}/{questions.length} · {config.role}
-          </div>
-          <div className="mt-2 h-1.5 w-full max-w-[240px] overflow-hidden rounded-full bg-white/[0.08]">
+      {/* Minimal progress header */}
+      <div className="mb-5 flex items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <span className="tabular-nums shrink-0 font-mono text-xs font-semibold text-white">
+            {String(index + 1).padStart(2, '0')} / {String(questions.length).padStart(2, '0')}
+          </span>
+          <div className="h-[2px] w-full max-w-[180px] overflow-hidden bg-white/[0.1]">
             <div
-              className="h-full rounded-full bg-signal transition-all duration-500"
+              className="h-full bg-signal transition-all duration-500"
               style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%` }}
             />
           </div>
+          <span className="hidden truncate text-xs text-slate-400 sm:inline">{config.role}</span>
         </div>
 
         <button
@@ -139,35 +140,35 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
             recRef.current?.stop();
             onExit();
           }}
-          className="rounded-lg border border-white/[0.1] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/[0.05]"
+          className="text-xs font-medium text-slate-400 transition-colors hover:text-white"
         >
-          Exit Room
+          Exit room
         </button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr]">
-        {/* Left: Panel Strip (if Panel Mode) + Stage Avatar + Active Question */}
-        <div className="space-y-4">
+      <div className="grid gap-6 lg:grid-cols-[1.08fr_1fr] lg:gap-10">
+        {/* Left: Broadcast Stage + Panel Strip */}
+        <div className="space-y-3">
           {config.mode === 'PANEL' && (
-            <div className="glass-panel grid grid-cols-3 gap-1.5 rounded-2xl p-2 sm:gap-2 sm:p-2.5">
+            <div className="grid grid-cols-3 border-b border-white/[0.08] pb-3">
               {INTERVIEWERS.map((p) => {
                 const active = p.id === interviewer.id;
                 return (
                   <div
                     key={p.id}
-                    className={`flex flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-center transition-all sm:flex-row sm:gap-2.5 sm:px-2.5 sm:text-left ${
-                      active ? 'bg-signal/12 ring-1 ring-signal/50' : 'opacity-60'
+                    className={`flex items-center gap-2 border-b-2 pb-2 transition-opacity ${
+                      active ? 'border-signal opacity-100' : 'border-transparent opacity-45'
                     }`}
                   >
                     <img
                       src={p.avatar}
                       alt={p.name}
-                      className="h-8 w-8 shrink-0 rounded-full object-cover object-top"
+                      className="h-7 w-7 shrink-0 rounded-full object-cover object-top"
                     />
                     <div className="min-w-0">
-                      <div className="truncate text-[11px] font-bold text-white sm:text-xs">{p.name.split(' ')[0]}</div>
-                      <div className="truncate font-mono text-[8px] uppercase tracking-wider text-slate-400 sm:text-[9px]">
-                        {active ? 'Leading' : 'Listening'}
+                      <div className="truncate text-[11px] font-bold text-white">{p.name.split(' ')[0]}</div>
+                      <div className="truncate font-mono text-[8px] uppercase tracking-wider text-slate-400">
+                        {active ? 'Leading' : 'Standby'}
                       </div>
                     </div>
                   </div>
@@ -180,13 +181,17 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
             interviewer={interviewer}
             isSpeaking={isSpeaking}
             isListening={isListening}
-            providerLabel={result ? `${result.score}/100 · ${result.latencyMs}ms` : 'Voxorix Studio'}
+            providerLabel={result ? `${result.score}/100 · ${result.latencyMs}ms` : 'Voxorix Live'}
           />
+        </div>
 
-          <div className="glass-panel rounded-2xl p-5">
+        {/* Right: Distraction-free prompt & response / evaluation sheet */}
+        <div className="flex flex-col justify-between">
+          {/* Active Prompt */}
+          <div className="border-b border-white/[0.09] pb-5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
-                Active Prompt
+                {interviewer.name.split(' ')[0]} asks
               </span>
               <button
                 type="button"
@@ -196,61 +201,56 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                     onEnd: () => setIsSpeaking(false),
                   })
                 }
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-signal hover:bg-signal/10"
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-white"
               >
                 <Volume2 className="h-3.5 w-3.5" />
                 Replay
               </button>
             </div>
-            <p className="mt-2 text-base font-semibold leading-relaxed text-white sm:text-lg">
+            <p className="mt-2 font-serif text-[26px] leading-[1.2] text-white sm:text-[30px]">
               {current?.text}
             </p>
           </div>
-        </div>
 
-        {/* Right: Answer Input OR Evaluation Result */}
-        <div className="glass-panel flex flex-col justify-between rounded-2xl p-4 sm:p-6">
           {!result ? (
-            <>
+            <div className="flex flex-1 flex-col justify-between pt-5">
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
-                    Your Response
-                  </span>
+                  <span className="text-xs font-semibold text-white">Your response</span>
                   <button
                     type="button"
                     onClick={fillSample}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] text-indigoPulse hover:bg-indigoPulse/10"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-signal"
                   >
                     <Sparkles className="h-3 w-3" />
-                    Insert sample answer
+                    Use sample answer
                   </button>
                 </div>
 
                 <textarea
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  rows={8}
-                  placeholder="Press the mic button to speak your answer, or type your response here using STAR structure..."
-                  className="mt-3 w-full resize-none rounded-xl border border-white/[0.12] bg-obsidian/80 p-4 text-sm leading-relaxed text-white placeholder:text-slate-500 outline-none focus:border-signal"
+                  rows={7}
+                  placeholder="Speak your answer or type directly here..."
+                  className="mt-2.5 w-full resize-none rounded-lg border border-white/[0.14] bg-surface p-4 text-sm leading-relaxed text-white placeholder:text-slate-500 outline-none transition-colors focus:border-signal"
                 />
-                <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-slate-500">
+                <div className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-500">
                   <span>{transcript.trim() ? transcript.trim().split(/\s+/).length : 0} words</span>
-                  <span>Target: 45–90 words with concrete metrics</span>
+                  <span>Aim for 45–90 words</span>
                 </div>
               </div>
 
-              <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:items-center sm:gap-3">
+              <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
                 <button
                   type="button"
                   onClick={toggleMic}
-                  className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors sm:flex-1 ${
+                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-3 text-xs font-semibold transition-colors sm:flex-1 sm:text-sm ${
                     isListening
-                      ? 'border-rose-400 bg-rose-500/20 text-rose-200'
-                      : 'border-white/[0.12] bg-elevated text-white hover:border-signal/50'
+                      ? 'border-rose-500 bg-rose-500/15 text-rose-500'
+                      : 'border-white/[0.14] bg-surface text-white hover:border-white/30'
                   }`}
                 >
-                  {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4 text-signal" />}
+                  {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   {isListening ? 'Stop Recording' : 'Speak Answer'}
                 </button>
 
@@ -258,89 +258,77 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                   type="button"
                   disabled={!transcript.trim() || isEvaluating}
                   onClick={submitAnswer}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-signal px-5 py-3 text-sm font-bold text-obsidian transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-5 py-3 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-1 sm:text-sm"
                 >
                   {isEvaluating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {isEvaluating ? 'Scoring...' : 'Evaluate Answer'}
+                  {isEvaluating ? 'Evaluating...' : 'Evaluate Answer'}
                 </button>
               </div>
-            </>
+            </div>
           ) : (
-            <div className="animate-enter space-y-4 sm:space-y-5">
-              <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:gap-5 sm:text-left">
-                <ScoreGauge score={result.score} size={104} label="Score" />
+            <div className="animate-enter space-y-5 pt-5">
+              <div className="flex flex-col items-center gap-4 border-b border-white/[0.08] pb-5 text-center sm:flex-row sm:text-left">
+                <ScoreGauge score={result.score} size={96} label="Score" />
                 <div className="min-w-0 flex-1">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-signal/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-signal">
-                    Rubric Evaluation · {result.latencyMs}ms
+                  <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal">
+                    Scored in {result.latencyMs}ms
                   </div>
-                  <h3 className="mt-2 text-base font-bold text-white">{result.coachingMessage}</h3>
+                  <h3 className="mt-1 text-base font-bold text-white">{result.coachingMessage}</h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-400">{result.feedback}</p>
                 </div>
               </div>
 
-              {/* 5-Axis Dimensions */}
-              <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-obsidian/60 p-4">
+              {/* Clean hairline rubric meters */}
+              <div className="space-y-3">
                 {Object.entries(result.dimensions).map(([k, v]) => (
-                  <div key={k} className="grid grid-cols-[78px_1fr_32px] items-center gap-2.5 text-xs sm:grid-cols-[90px_1fr_34px] sm:gap-3">
+                  <div key={k} className="grid grid-cols-[84px_1fr_32px] items-center gap-3 text-xs">
                     <span className="capitalize text-slate-400">{k}</span>
-                    <div className="h-2 overflow-hidden rounded-full bg-white/[0.08]">
+                    <div className="h-[3px] w-full overflow-hidden bg-white/[0.1]">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigoPulse to-signal transition-all duration-500"
+                        className="h-full bg-signal transition-all duration-500"
                         style={{ width: `${v}%` }}
                       />
                     </div>
-                    <span className="tabular-nums text-right font-mono text-slate-200">{v}</span>
+                    <span className="tabular-nums text-right font-mono text-white">{v}</span>
                   </div>
                 ))}
               </div>
 
               {showModel && (
-                <div className="space-y-2.5 rounded-xl border border-indigoPulse/30 bg-indigoPulse/[0.08] p-4 text-xs leading-relaxed text-slate-200">
-                  <div>
-                    <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-indigoPulse">
-                      Executive STAR Model Answer
-                    </div>
-                    <p>{result.improvedAnswer}</p>
+                <div className="space-y-2 border-l-2 border-signal pl-4 text-xs leading-relaxed text-slate-300">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal">
+                    Model STAR rewrite
                   </div>
+                  <p>{result.improvedAnswer}</p>
                   {result.coachingBreakdown?.whyItWorks && (
-                    <div className="border-t border-indigoPulse/20 pt-2.5 text-[11px] text-slate-300">
-                      <div>
-                        <strong className="text-white">Include: </strong>
-                        {result.coachingBreakdown.whatToInclude}
-                      </div>
-                      <div className="mt-1">
-                        <strong className="text-white">Structure: </strong>
-                        {result.coachingBreakdown.howToStructure}
-                      </div>
-                      <div className="mt-1">
-                        <strong className="text-white">Why it works: </strong>
-                        {result.coachingBreakdown.whyItWorks}
-                      </div>
+                    <div className="space-y-1 pt-2 text-[11px] text-slate-400">
+                      <div><strong className="text-white">Include:</strong> {result.coachingBreakdown.whatToInclude}</div>
+                      <div><strong className="text-white">Structure:</strong> {result.coachingBreakdown.howToStructure}</div>
+                      <div><strong className="text-white">Why it works:</strong> {result.coachingBreakdown.whyItWorks}</div>
                     </div>
                   )}
                 </div>
               )}
 
-              <div className="rounded-xl border border-white/[0.08] bg-surface/80 p-3.5 text-xs text-slate-300">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-signal">
-                  {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} chimes in: ` : 'Follow-up Probe: '}
+              <div className="border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-slate-300">
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                  {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} follows up: ` : 'Follow-up: '}
                 </span>
                 {result.followUpQuestion}
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
+              <div className="grid grid-cols-2 gap-2.5 sm:flex">
                 <button
                   type="button"
                   onClick={() => setShowModel((s) => !s)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05] sm:px-4"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-surface"
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-indigoPulse" />
-                  {showModel ? 'Hide STAR' : 'STAR Answer'}
+                  {showModel ? 'Hide STAR' : 'STAR Rewrite'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setResult(null)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05] sm:px-4"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-surface"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Retry
@@ -348,9 +336,9 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-signal px-5 py-2.5 text-xs font-bold text-obsidian hover:scale-[1.01] sm:col-span-1 sm:ml-auto"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-5 py-2.5 text-xs font-semibold text-obsidian hover:opacity-90 sm:ml-auto"
                 >
-                  {index + 1 >= questions.length ? 'Finish & View Report' : 'Next Question'}
+                  {index + 1 >= questions.length ? 'View Report' : 'Next Question'}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
