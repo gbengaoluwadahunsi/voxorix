@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from providers.auth import generate_token, hash_password, hash_token, verify_password
 from providers.billing import ACTIVE_SUBSCRIPTION_STATUSES, StripeBilling, subscription_snapshot
 from providers.database import NeonDatabase
+from providers.email_delivery import EmailDelivery
 from providers.evaluator import evaluate_locally, is_substantive_answer
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
@@ -62,6 +63,7 @@ riva_adapter = RivaPipelineAdapter()
 tinyasr_adapter = TinyAsrAdapter()
 tts_adapter = NeuralTtsAdapter()
 billing = StripeBilling()
+email_sender = EmailDelivery()
 db = NeonDatabase()
 if db.is_configured:
     db.init_schema()
@@ -155,6 +157,23 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+
+class MagicLinkRequest(BaseModel):
+    email: str
+
+
+class AuthTokenRequest(BaseModel):
+    token: str
+
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -219,7 +238,7 @@ async def healthz() -> dict[str, Any]:
         "tinyasr": tinyasr_adapter.status(),
         "tts": tts_adapter.status(),
         "database": db.status(),
-        "auth": {"enabled": db.is_configured},
+        "auth": {"enabled": db.is_configured, "email": email_sender.status()},
         "billing": billing.status(),
         "pipeline": riva_adapter.capabilities(),
     }
@@ -270,7 +289,12 @@ async def telemetry() -> dict[str, Any]:
 
 
 def _public_user(user: dict[str, Any]) -> dict[str, Any]:
-    return {"id": user["id"], "email": user["email"], "name": user.get("name", "")}
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user.get("name", ""),
+        "email_verified": bool(user.get("email_verified", True)),
+    }
 
 
 def _optional_user(authorization: str | None) -> dict[str, Any] | None:
@@ -296,6 +320,29 @@ def _issue_token(user_id: int) -> str:
     return token
 
 
+def _create_action_token(user_id: int, purpose: str, expires_minutes: int) -> str | None:
+    token = generate_token()
+    if not db.create_action_token(user_id, hash_token(token), purpose, expires_minutes):
+        return None
+    return token
+
+
+def _email_delivery_available() -> bool:
+    return email_sender.is_configured or email_sender.expose_dev_links
+
+
+async def _send_verification_email(user: dict[str, Any]) -> tuple[bool, str | None]:
+    token = _create_action_token(user["id"], "verify_email", 24 * 60)
+    if not token:
+        return False, None
+    link = email_sender.build_link("/verify-email", token)
+    sent = False
+    if email_sender.is_configured:
+        sent = await email_sender.send_verification(user["email"], user.get("name", ""), link)
+    dev_link = link if email_sender.expose_dev_links else None
+    return sent, dev_link
+
+
 @app.post("/api/v1/auth/register")
 async def register(req: RegisterRequest) -> dict[str, Any]:
     email = req.email.strip().lower()
@@ -308,12 +355,20 @@ async def register(req: RegisterRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="Account storage is not configured")
     if db.get_user_by_email(email):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
-    user = db.create_user(email, name, hash_password(req.password))
+    user = db.create_user(email, name, hash_password(req.password), email_verified=False)
     if not user:
         raise HTTPException(status_code=503, detail="Could not create account; please try again")
     token = _issue_token(user["id"])
-    logger.info("auth register user_id=%s", user["id"])
-    return {"token": token, "user": _public_user(user)}
+    verification_sent, dev_link = await _send_verification_email(user)
+    logger.info("auth register user_id=%s verification_sent=%s", user["id"], verification_sent)
+    response: dict[str, Any] = {
+        "token": token,
+        "user": _public_user(user),
+        "verification_sent": verification_sent,
+    }
+    if dev_link:
+        response["dev_link"] = dev_link
+    return response
 
 
 @app.post("/api/v1/auth/login")
@@ -340,6 +395,135 @@ async def logout(authorization: str | None = Header(default=None)) -> dict[str, 
         if token:
             db.delete_auth_token(hash_token(token))
     return {"ok": True}
+
+
+@app.post("/api/v1/auth/verify-email")
+async def verify_email(req: AuthTokenRequest) -> dict[str, Any]:
+    token_value = req.token.strip()
+    if not token_value:
+        raise HTTPException(status_code=400, detail="Verification token is required")
+    user_id = db.consume_action_token(hash_token(token_value), "verify_email")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="This verification link is invalid or has expired")
+    db.mark_email_verified(user_id)
+    user = db.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=400, detail="This verification link is invalid or has expired")
+    token = _issue_token(user_id)
+    logger.info("auth email verified user_id=%s", user_id)
+    return {"token": token, "user": _public_user(user)}
+
+
+@app.post("/api/v1/auth/resend-verification")
+async def resend_verification(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = _require_user(authorization)
+    if user.get("email_verified"):
+        return {"ok": True, "already_verified": True, "message": "Your email is already verified."}
+    if not db.is_configured:
+        raise HTTPException(status_code=503, detail="Account storage is not configured")
+    if not _email_delivery_available():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured on this deployment")
+    sent, dev_link = await _send_verification_email(user)
+    if not sent and not dev_link:
+        raise HTTPException(status_code=503, detail="Could not send verification email. Please try again.")
+    response: dict[str, Any] = {
+        "ok": True,
+        "verification_sent": sent,
+        "message": "Verification email sent." if sent else "Verification link generated.",
+    }
+    if dev_link:
+        response["dev_link"] = dev_link
+    return response
+
+
+@app.post("/api/v1/auth/forgot-password")
+async def forgot_password(req: ForgotPasswordRequest) -> dict[str, Any]:
+    email = req.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    if not db.is_configured:
+        raise HTTPException(status_code=503, detail="Account storage is not configured")
+    if not _email_delivery_available():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured on this deployment")
+    response: dict[str, Any] = {
+        "ok": True,
+        "message": "If an account exists for that email, a password reset link has been sent.",
+    }
+    user = db.get_user_by_email(email)
+    if user:
+        token = _create_action_token(user["id"], "password_reset", 30)
+        if token:
+            link = email_sender.build_link("/reset-password", token)
+            sent = False
+            if email_sender.is_configured:
+                sent = await email_sender.send_password_reset(user["email"], user.get("name", ""), link)
+            logger.info("auth password reset requested user_id=%s sent=%s", user["id"], sent)
+            if email_sender.expose_dev_links:
+                response["dev_link"] = link
+    return response
+
+
+@app.post("/api/v1/auth/reset-password")
+async def reset_password(req: ResetPasswordRequest) -> dict[str, Any]:
+    token_value = req.token.strip()
+    if not token_value:
+        raise HTTPException(status_code=400, detail="Reset token is required")
+    if len(req.password) < 8 or len(req.password) > 128:
+        raise HTTPException(status_code=422, detail="Password must be between 8 and 128 characters")
+    user_id = db.consume_action_token(hash_token(token_value), "password_reset")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="This reset link is invalid or has expired")
+    if not db.update_user_password(user_id, hash_password(req.password)):
+        raise HTTPException(status_code=503, detail="Could not update password; please try again")
+    logger.info("auth password reset completed user_id=%s", user_id)
+    return {"ok": True, "message": "Your password has been updated. You can now sign in."}
+
+
+@app.post("/api/v1/auth/magic-link")
+async def request_magic_link(req: MagicLinkRequest) -> dict[str, Any]:
+    email = req.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    if not db.is_configured:
+        raise HTTPException(status_code=503, detail="Account storage is not configured")
+    if not _email_delivery_available():
+        raise HTTPException(status_code=503, detail="Email delivery is not configured on this deployment")
+    response: dict[str, Any] = {
+        "ok": True,
+        "message": "If that email can sign in, a magic link has been sent.",
+    }
+    user = db.get_user_by_email(email)
+    if not user:
+        created = db.create_user(email, "", hash_password(generate_token()), email_verified=False)
+        user = created or db.get_user_by_email(email)
+    if user:
+        token = _create_action_token(user["id"], "magic_link", 15)
+        if token:
+            link = email_sender.build_link("/magic-link", token)
+            sent = False
+            if email_sender.is_configured:
+                sent = await email_sender.send_magic_link(user["email"], user.get("name", ""), link)
+            logger.info("auth magic link requested user_id=%s sent=%s", user["id"], sent)
+            if email_sender.expose_dev_links:
+                response["dev_link"] = link
+    return response
+
+
+@app.post("/api/v1/auth/magic-link/verify")
+async def verify_magic_link(req: AuthTokenRequest) -> dict[str, Any]:
+    token_value = req.token.strip()
+    if not token_value:
+        raise HTTPException(status_code=400, detail="Magic link token is required")
+    user_id = db.consume_action_token(hash_token(token_value), "magic_link")
+    if not user_id:
+        raise HTTPException(status_code=400, detail="This sign-in link is invalid or has expired")
+    db.mark_email_verified(user_id)
+    user = db.get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=400, detail="This sign-in link is invalid or has expired")
+    token = _issue_token(user_id)
+    logger.info("auth magic link verified user_id=%s", user_id)
+    return {"token": token, "user": _public_user(user)}
 
 
 def _coerce_user_id(value: Any) -> int | None:

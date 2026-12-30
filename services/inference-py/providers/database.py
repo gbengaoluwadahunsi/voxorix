@@ -70,6 +70,36 @@ class NeonDatabase:
                     )
                     cur.execute(
                         """
+                        ALTER TABLE voxorix_users
+                            ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+                        """
+                    )
+                    cur.execute(
+                        """
+                        ALTER TABLE voxorix_users
+                            ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS voxorix_auth_action_tokens (
+                            token_hash TEXT PRIMARY KEY,
+                            user_id BIGINT NOT NULL REFERENCES voxorix_users(id) ON DELETE CASCADE,
+                            purpose TEXT NOT NULL,
+                            expires_at TIMESTAMPTZ NOT NULL,
+                            used_at TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_voxorix_auth_action_tokens_user
+                            ON voxorix_auth_action_tokens(user_id, purpose);
+                        """
+                    )
+                    cur.execute(
+                        """
                         CREATE TABLE IF NOT EXISTS voxorix_sessions (
                             session_id TEXT PRIMARY KEY,
                             role_title TEXT NOT NULL,
@@ -153,7 +183,13 @@ class NeonDatabase:
             logger.exception("schema init failed")
             return False
 
-    def create_user(self, email: str, name: str, password_hash: str) -> dict[str, Any] | None:
+    def create_user(
+        self,
+        email: str,
+        name: str,
+        password_hash: str,
+        email_verified: bool = False,
+    ) -> dict[str, Any] | None:
         if not self.is_configured:
             return None
         if not self._ready:
@@ -163,17 +199,23 @@ class NeonDatabase:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        INSERT INTO voxorix_users (email, name, password_hash)
-                        VALUES (%s, %s, %s)
+                        INSERT INTO voxorix_users (email, name, password_hash, email_verified, email_verified_at)
+                        VALUES (%s, %s, %s, %s, CASE WHEN %s THEN NOW() ELSE NULL END)
                         ON CONFLICT (email) DO NOTHING
-                        RETURNING id, email, name, created_at;
+                        RETURNING id, email, name, email_verified, created_at;
                         """,
-                        (email, name, password_hash),
+                        (email, name, password_hash, email_verified, email_verified),
                     )
                     row = cur.fetchone()
             if not row:
                 return None
-            return {"id": row[0], "email": row[1], "name": row[2], "created_at": row[3].isoformat() if row[3] else None}
+            return {
+                "id": row[0],
+                "email": row[1],
+                "name": row[2],
+                "email_verified": bool(row[3]),
+                "created_at": row[4].isoformat() if row[4] else None,
+            }
         except Exception:
             logger.exception("create_user failed")
             return None
@@ -187,7 +229,10 @@ class NeonDatabase:
             with self._connect() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "SELECT id, email, name, password_hash, created_at FROM voxorix_users WHERE email = %s;",
+                        """
+                        SELECT id, email, name, password_hash, email_verified, email_verified_at, created_at
+                        FROM voxorix_users WHERE email = %s;
+                        """,
                         (email,),
                     )
                     row = cur.fetchone()
@@ -198,10 +243,145 @@ class NeonDatabase:
                 "email": row[1],
                 "name": row[2],
                 "password_hash": row[3],
-                "created_at": row[4].isoformat() if row[4] else None,
+                "email_verified": bool(row[4]),
+                "email_verified_at": row[5].isoformat() if row[5] else None,
+                "created_at": row[6].isoformat() if row[6] else None,
             }
         except Exception:
             logger.exception("get_user_by_email failed")
+            return None
+
+    def get_user_by_id(self, user_id: int) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT id, email, name, email_verified, email_verified_at, created_at
+                        FROM voxorix_users WHERE id = %s;
+                        """,
+                        (user_id,),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return {
+                "id": row[0],
+                "email": row[1],
+                "name": row[2],
+                "email_verified": bool(row[3]),
+                "email_verified_at": row[4].isoformat() if row[4] else None,
+                "created_at": row[5].isoformat() if row[5] else None,
+            }
+        except Exception:
+            logger.exception("get_user_by_id failed")
+            return None
+
+    def mark_email_verified(self, user_id: int) -> bool:
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE voxorix_users
+                        SET email_verified = TRUE,
+                            email_verified_at = COALESCE(email_verified_at, NOW())
+                        WHERE id = %s;
+                        """,
+                        (user_id,),
+                    )
+            return True
+        except Exception:
+            logger.exception("mark_email_verified failed")
+            return False
+
+    def update_user_password(self, user_id: int, password_hash: str) -> bool:
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE voxorix_users SET password_hash = %s WHERE id = %s;",
+                        (password_hash, user_id),
+                    )
+                    cur.execute("DELETE FROM voxorix_auth_tokens WHERE user_id = %s;", (user_id,))
+            return True
+        except Exception:
+            logger.exception("update_user_password failed")
+            return False
+
+    def create_action_token(
+        self,
+        user_id: int,
+        token_hash: str,
+        purpose: str,
+        expires_minutes: int,
+    ) -> bool:
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        DELETE FROM voxorix_auth_action_tokens
+                        WHERE user_id = %s AND purpose = %s AND used_at IS NULL;
+                        """,
+                        (user_id, purpose),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO voxorix_auth_action_tokens
+                            (token_hash, user_id, purpose, expires_at)
+                        VALUES (%s, %s, %s, %s);
+                        """,
+                        (token_hash, user_id, purpose, expires_at),
+                    )
+            return True
+        except Exception:
+            logger.exception("create_action_token failed")
+            return False
+
+    def consume_action_token(self, token_hash: str, purpose: str) -> int | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE voxorix_auth_action_tokens
+                        SET used_at = NOW()
+                        WHERE token_hash = %s
+                          AND purpose = %s
+                          AND used_at IS NULL
+                          AND expires_at > NOW()
+                        RETURNING user_id;
+                        """,
+                        (token_hash, purpose),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return int(row[0])
+        except Exception:
+            logger.exception("consume_action_token failed")
             return None
 
     def create_auth_token(self, user_id: int, token_hash: str, expires_days: int = 30) -> bool:
@@ -236,7 +416,7 @@ class NeonDatabase:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        SELECT u.id, u.email, u.name, u.created_at
+                        SELECT u.id, u.email, u.name, u.email_verified, u.created_at
                         FROM voxorix_auth_tokens t
                         JOIN voxorix_users u ON u.id = t.user_id
                         WHERE t.token_hash = %s AND t.expires_at > NOW();
@@ -246,7 +426,13 @@ class NeonDatabase:
                     row = cur.fetchone()
             if not row:
                 return None
-            return {"id": row[0], "email": row[1], "name": row[2], "created_at": row[3].isoformat() if row[3] else None}
+            return {
+                "id": row[0],
+                "email": row[1],
+                "name": row[2],
+                "email_verified": bool(row[3]),
+                "created_at": row[4].isoformat() if row[4] else None,
+            }
         except Exception:
             logger.exception("get_user_by_token_hash failed")
             return None

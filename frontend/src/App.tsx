@@ -11,6 +11,7 @@ import {
   fetchRemoteSessions,
   logoutUser,
   prefetchTtsAudio,
+  resendVerificationEmail,
   type AuthUser,
   type BillingStatus,
   type GatewayHealth,
@@ -21,6 +22,7 @@ import { Landing } from './views/Landing';
 import type { SessionConfig } from './views/Setup';
 
 const Architecture = lazy(() => import('./views/Architecture').then((m) => ({ default: m.Architecture })));
+const AuthAction = lazy(() => import('./views/AuthAction').then((m) => ({ default: m.AuthAction })));
 const Billing = lazy(() => import('./views/Billing').then((m) => ({ default: m.Billing })));
 const Dashboard = lazy(() => import('./views/Dashboard').then((m) => ({ default: m.Dashboard })));
 const Interview = lazy(() => import('./views/Interview').then((m) => ({ default: m.Interview })));
@@ -47,6 +49,9 @@ const ROUTE_PATHS: Record<Route, string> = {
   report: '/report',
   billing: '/billing',
   architecture: '/architecture',
+  'verify-email': '/verify-email',
+  'magic-link': '/magic-link',
+  'reset-password': '/reset-password',
 };
 
 function routeFromPath(pathname: string): Route {
@@ -71,10 +76,12 @@ export default function App() {
   const [cloudSessions, setCloudSessions] = useState<SessionRecord[]>([]);
   const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
   const [isSharedReport, setIsSharedReport] = useState(false);
-  const [warmingUp, setWarmingUp] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [verificationNotice, setVerificationNotice] = useState('');
+  const [verificationDevLink, setVerificationDevLink] = useState('');
+  const [resendingVerification, setResendingVerification] = useState(false);
   const sessions = [
     ...localSessions,
     ...cloudSessions.filter((cs) => !localSessions.some((ls) => ls.id === cs.id)),
@@ -175,18 +182,42 @@ export default function App() {
   const handleAuthSuccess = useCallback(
     async (user: AuthUser) => {
       setAuthUser(user);
+      setVerificationNotice('');
+      setVerificationDevLink('');
       const [cloud] = await Promise.all([fetchRemoteSessions(), refreshBilling()]);
       setCloudSessions(cloud);
     },
     [refreshBilling]
   );
 
+  const handleAuthAction = useCallback(
+    (user: AuthUser) => {
+      void handleAuthSuccess(user);
+    },
+    [handleAuthSuccess]
+  );
+
   const handleSignOut = useCallback(async () => {
     await logoutUser();
     setAuthUser(null);
     setCloudSessions([]);
+    setVerificationNotice('');
+    setVerificationDevLink('');
     void refreshBilling();
   }, [refreshBilling]);
+
+  const handleResendVerification = useCallback(async () => {
+    setResendingVerification(true);
+    const result = await resendVerificationEmail();
+    setResendingVerification(false);
+    if (!result.ok) {
+      setVerificationNotice(result.error || 'Could not send verification email.');
+      setVerificationDevLink('');
+      return;
+    }
+    setVerificationNotice(result.message || 'Verification email sent.');
+    setVerificationDevLink(result.devLink || '');
+  }, []);
 
   const handleQuickTrack = useCallback(
     (trackId: string) => {
@@ -209,7 +240,6 @@ export default function App() {
         ? cfg
         : { ...cfg, mode: 'SINGLE', length: 'quick' };
 
-      const warmTimer = window.setTimeout(() => setWarmingUp(true), 450);
       const remoteResult = await createRemoteSession({
         role_title: effectiveCfg.role,
         track: effectiveCfg.track,
@@ -220,8 +250,6 @@ export default function App() {
         company_name: effectiveCfg.companyName,
         context: effectiveCfg.context,
       });
-      window.clearTimeout(warmTimer);
-      setWarmingUp(false);
 
       if (!remoteResult.ok && (remoteResult.paymentRequired || remoteResult.authRequired)) {
         void refreshBilling();
@@ -337,9 +365,26 @@ export default function App() {
         onSignOut={() => void handleSignOut()}
       />
 
-      {(warmingUp || (!health.online && health.gatewayService !== 'checking' && (route === 'setup' || route === 'interview'))) && (
-        <div className="no-print border-b border-signal/25 bg-signal/10 px-4 py-2 text-center font-mono text-[11px] text-signal">
-          Preparing your interviewer… waking up the live scoring room (may take a few seconds).
+      {authUser && authUser.email_verified === false && route !== 'verify-email' && (
+        <div className="no-print border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-center text-[11px] leading-relaxed text-amber-200">
+          Verify your email ({authUser.email}) to secure your account.{' '}
+          <button
+            type="button"
+            onClick={() => void handleResendVerification()}
+            disabled={resendingVerification}
+            className="font-semibold underline underline-offset-2 hover:text-white disabled:opacity-60"
+          >
+            {resendingVerification ? 'Sending...' : 'Resend verification email'}
+          </button>
+          {verificationNotice && <span> · {verificationNotice}</span>}
+          {verificationDevLink && (
+            <a
+              href={verificationDevLink}
+              className="ml-1 font-semibold text-white underline underline-offset-2"
+            >
+              Open verification link
+            </a>
+          )}
         </div>
       )}
 
@@ -437,6 +482,19 @@ export default function App() {
             />
           )}
           {route === 'architecture' && <Architecture health={health} />}
+          {(route === 'verify-email' || route === 'magic-link' || route === 'reset-password') && (
+            <AuthAction
+              key={route}
+              mode={route}
+              onAuthenticated={handleAuthAction}
+              onContinue={() => navigate('dashboard')}
+              onSignIn={() => {
+                navigate('landing');
+                setAuthOpen(true);
+              }}
+              onHome={() => navigate('landing')}
+            />
+          )}
         </Suspense>
       </main>
 

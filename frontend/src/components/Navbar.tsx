@@ -1,7 +1,17 @@
 import { CreditCard, LayoutDashboard, Mic2, Moon, Sparkles, Sun } from 'lucide-react';
 import type { AuthUser, BillingStatus, GatewayHealth } from '../lib/api';
 
-export type Route = 'landing' | 'setup' | 'interview' | 'dashboard' | 'report' | 'billing' | 'architecture';
+export type Route =
+  | 'landing'
+  | 'setup'
+  | 'interview'
+  | 'dashboard'
+  | 'report'
+  | 'billing'
+  | 'architecture'
+  | 'verify-email'
+  | 'magic-link'
+  | 'reset-password';
 
 interface NavbarProps {
   route: Route;

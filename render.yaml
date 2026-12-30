@@ -12,6 +12,12 @@ services:
         value: 3.12.8
       - key: DATABASE_URL
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "Voxorix <onboarding@resend.dev>"
+      - key: AUTH_EXPOSE_DEV_LINKS
+        value: "false"
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET

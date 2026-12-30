@@ -69,6 +69,7 @@ export interface AuthUser {
   id: number;
   email: string;
   name: string;
+  email_verified?: boolean;
 }
 
 export interface AuthResult {
@@ -76,6 +77,18 @@ export interface AuthResult {
   token?: string;
   user?: AuthUser;
   error?: string;
+  verificationSent?: boolean;
+  devLink?: string;
+  message?: string;
+}
+
+export interface AuthMessageResult {
+  ok: boolean;
+  message?: string;
+  error?: string;
+  devLink?: string;
+  verificationSent?: boolean;
+  alreadyVerified?: boolean;
 }
 
 export async function fetchGatewayHealth(): Promise<GatewayHealth> {
@@ -132,8 +145,52 @@ async function authRequest(path: string, body: Record<string, string>): Promise<
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return { ok: false, error: await readError(res, 'Authentication failed') };
-    const data = (await res.json()) as { token?: string; user?: AuthUser };
-    return { ok: true, token: data.token, user: data.user };
+    const data = (await res.json()) as {
+      token?: string;
+      user?: AuthUser;
+      verification_sent?: boolean;
+      dev_link?: string;
+      message?: string;
+    };
+    return {
+      ok: true,
+      token: data.token,
+      user: data.user,
+      verificationSent: data.verification_sent,
+      devLink: data.dev_link,
+      message: data.message,
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach the account service. Please try again.' };
+  }
+}
+
+async function authMessageRequest(
+  path: string,
+  body: Record<string, string> | null,
+  withAuth = false
+): Promise<AuthMessageResult> {
+  try {
+    const res = await fetch(apiUrl(path), {
+      method: 'POST',
+      headers: withAuth ? authHeaders({ 'Content-Type': 'application/json' }) : { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { ok: false, error: await readError(res, 'Request failed. Please try again.') };
+    const data = (await res.json()) as {
+      message?: string;
+      dev_link?: string;
+      verification_sent?: boolean;
+      already_verified?: boolean;
+    };
+    return {
+      ok: true,
+      message: data.message,
+      devLink: data.dev_link,
+      verificationSent: data.verification_sent,
+      alreadyVerified: data.already_verified,
+    };
   } catch {
     return { ok: false, error: 'Could not reach the account service. Please try again.' };
   }
@@ -145,6 +202,30 @@ export function registerUser(email: string, password: string, name: string): Pro
 
 export function loginUser(email: string, password: string): Promise<AuthResult> {
   return authRequest('/api/v1/auth/login', { email, password });
+}
+
+export function verifyEmailToken(token: string): Promise<AuthResult> {
+  return authRequest('/api/v1/auth/verify-email', { token });
+}
+
+export function verifyMagicLink(token: string): Promise<AuthResult> {
+  return authRequest('/api/v1/auth/magic-link/verify', { token });
+}
+
+export function requestPasswordReset(email: string): Promise<AuthMessageResult> {
+  return authMessageRequest('/api/v1/auth/forgot-password', { email });
+}
+
+export function resetPassword(token: string, password: string): Promise<AuthMessageResult> {
+  return authMessageRequest('/api/v1/auth/reset-password', { token, password });
+}
+
+export function requestMagicLink(email: string): Promise<AuthMessageResult> {
+  return authMessageRequest('/api/v1/auth/magic-link', { email });
+}
+
+export function resendVerificationEmail(): Promise<AuthMessageResult> {
+  return authMessageRequest('/api/v1/auth/resend-verification', null, true);
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
