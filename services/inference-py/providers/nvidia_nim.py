@@ -55,6 +55,8 @@ class NvidiaNimClient:
             "You are Voxorix's real-time executive interview evaluator. "
             "Score the candidate answer rigorously using a 5-dimension STAR rubric "
             "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
+            "CRITICAL RULE: If the transcript is gibberish, nonsensical, mic-check noise, or has fewer than 6 meaningful words, "
+            "you MUST set clarity=0, relevance=0, structure=0, evidence=0, conciseness=0, and overall=0. "
             "Make follow_up_question one concise, spoken, answer-specific challenge that quotes or "
             "presses the candidate's weakest claim so the panel can ask it aloud immediately. "
             "Return ONLY valid JSON matching this schema: "

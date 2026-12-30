@@ -30,6 +30,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   const [delivery, setDelivery] = useState<DeliveryMetrics | null>(null);
   const [wordTimings, setWordTimings] = useState<WordTiming[]>([]);
   const [recordedDuration, setRecordedDuration] = useState(0);
+  const [questionExpanded, setQuestionExpanded] = useState(false);
   const [showModel, setShowModel] = useState(false);
   const recRef = useRef<RecognizerHandle | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -58,6 +59,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
 
   useEffect(() => {
     if (!activePromptText) return;
+    setQuestionExpanded(false);
     speakText(activePromptText, interviewer.id, {
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
@@ -314,26 +316,43 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
         </div>
 
         <div className="flex flex-col justify-between">
-          <div className="border-b border-white/[0.09] pb-5">
+          <div className="border-b border-white/[0.09] pb-4">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
                 {isFollowUpTurn ? `${interviewer.name.split(' ')[0]} follows up` : `${interviewer.name.split(' ')[0]} asks`}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  speakText(activePromptText, interviewer.id, {
-                    onStart: () => setIsSpeaking(true),
-                    onEnd: () => setIsSpeaking(false),
-                  })
-                }
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-white"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                Replay
-              </button>
+              <div className="flex items-center gap-3">
+                {activePromptText.length > 110 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionExpanded((v) => !v)}
+                    className="text-xs font-medium text-signal transition-colors hover:underline"
+                  >
+                    {questionExpanded ? 'Collapse' : 'Read full'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakText(activePromptText, interviewer.id, {
+                      onStart: () => setIsSpeaking(true),
+                      onEnd: () => setIsSpeaking(false),
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-white"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Replay
+                </button>
+              </div>
             </div>
-            <p className="mt-2 font-serif text-[26px] leading-[1.2] text-white sm:text-[30px]">
+            <p
+              className={`mt-2 font-serif text-[20px] leading-[1.28] text-white sm:text-[23px] ${
+                !questionExpanded && (Boolean(result) || transcript.length > 0 || activePromptText.length > 140)
+                  ? 'line-clamp-2'
+                  : ''
+              }`}
+            >
               {activePromptText}
             </p>
           </div>

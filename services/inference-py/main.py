@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -11,14 +12,15 @@ from io import BytesIO
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from providers.auth import generate_token, hash_password, hash_token, verify_password
+from providers.billing import ACTIVE_SUBSCRIPTION_STATUSES, StripeBilling, subscription_snapshot
 from providers.database import NeonDatabase
-from providers.evaluator import evaluate_locally
+from providers.evaluator import evaluate_locally, is_substantive_answer
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
 from providers.tinyasr_adapter import TinyAsrAdapter
@@ -59,6 +61,7 @@ nim_client = NvidiaNimClient()
 riva_adapter = RivaPipelineAdapter()
 tinyasr_adapter = TinyAsrAdapter()
 tts_adapter = NeuralTtsAdapter()
+billing = StripeBilling()
 db = NeonDatabase()
 if db.is_configured:
     db.init_schema()
@@ -217,6 +220,7 @@ async def healthz() -> dict[str, Any]:
         "tts": tts_adapter.status(),
         "database": db.status(),
         "auth": {"enabled": db.is_configured},
+        "billing": billing.status(),
         "pipeline": riva_adapter.capabilities(),
     }
 
@@ -338,12 +342,208 @@ async def logout(authorization: str | None = Header(default=None)) -> dict[str, 
     return {"ok": True}
 
 
+def _coerce_user_id(value: Any) -> int | None:
+    try:
+        if value is None or value == "":
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stripe_ref(value: Any) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("id")
+    if value is None or value == "":
+        return None
+    return str(value)
+
+
+def _lookup_billing_user_id(
+    *,
+    metadata_user_id: Any = None,
+    customer_id: str | None = None,
+    subscription_id: str | None = None,
+) -> int | None:
+    user_id = _coerce_user_id(metadata_user_id)
+    if user_id or not db.is_configured:
+        return user_id
+    if customer_id:
+        record = db.get_billing_by_customer_id(customer_id)
+        if record:
+            return int(record["user_id"])
+    if subscription_id:
+        record = db.get_billing_by_subscription_id(subscription_id)
+        if record:
+            return int(record["user_id"])
+    return None
+
+
+def _is_pro_record(record: dict[str, Any] | None) -> bool:
+    return bool(record and record.get("status") in ACTIVE_SUBSCRIPTION_STATUSES)
+
+
+@app.get("/api/v1/billing/status")
+async def billing_status(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = _optional_user(authorization)
+    record = db.get_billing(user["id"]) if user and db.is_configured else None
+    active = _is_pro_record(record)
+    return {
+        **billing.status(),
+        "authenticated": bool(user),
+        "plan": "pro" if active else "free",
+        "active": active,
+        "status": record.get("status") if record else "inactive",
+        "current_period_end": record.get("current_period_end") if record else None,
+        "has_customer": bool(record and record.get("stripe_customer_id")),
+    }
+
+
+@app.post("/api/v1/billing/checkout")
+async def billing_checkout(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    user = _require_user(authorization)
+    if not billing.is_configured:
+        raise HTTPException(status_code=503, detail="Billing is not configured on this deployment")
+    record = db.get_billing(user["id"]) if db.is_configured else None
+    try:
+        url = billing.create_checkout_url(user, record.get("stripe_customer_id") if record else None)
+    except Exception:
+        logger.exception("Stripe checkout creation failed user_id=%s", user["id"])
+        raise HTTPException(status_code=502, detail="Could not start checkout. Please try again.")
+    logger.info("billing checkout user_id=%s", user["id"])
+    return {"url": url}
+
+
+@app.post("/api/v1/billing/portal")
+async def billing_portal(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    user = _require_user(authorization)
+    if not billing.is_configured:
+        raise HTTPException(status_code=503, detail="Billing is not configured on this deployment")
+    record = db.get_billing(user["id"]) if db.is_configured else None
+    customer_id = record.get("stripe_customer_id") if record else None
+    if not customer_id:
+        raise HTTPException(status_code=400, detail="No billing profile yet. Start a Pro Pilot subscription first.")
+    try:
+        url = billing.create_portal_url(customer_id)
+    except Exception:
+        logger.exception("Stripe portal creation failed user_id=%s", user["id"])
+        raise HTTPException(status_code=502, detail="Could not open the billing portal. Please try again.")
+    return {"url": url}
+
+
+def _process_stripe_event(event_type: str, obj: dict[str, Any]) -> None:
+    if event_type == "checkout.session.completed":
+        if obj.get("mode") != "subscription":
+            return
+        metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+        customer_id = _stripe_ref(obj.get("customer"))
+        subscription_id = _stripe_ref(obj.get("subscription"))
+        user_id = _lookup_billing_user_id(
+            metadata_user_id=metadata.get("user_id") or obj.get("client_reference_id"),
+            customer_id=customer_id,
+            subscription_id=subscription_id,
+        )
+        if not user_id:
+            logger.warning("Stripe checkout completed without a matching user")
+            return
+        snapshot = billing.retrieve_subscription_snapshot(subscription_id) if subscription_id else None
+        status = snapshot["status"] if snapshot else ("active" if obj.get("payment_status") == "paid" else "incomplete")
+        saved = db.upsert_billing(
+            user_id,
+            customer_id=customer_id,
+            subscription_id=subscription_id,
+            status=status,
+            price_id=(snapshot or {}).get("price_id") or billing.price_id,
+            current_period_end=(snapshot or {}).get("current_period_end"),
+        )
+        logger.info("billing checkout completed user_id=%s status=%s saved=%s", user_id, status, saved)
+        return
+
+    if event_type in {
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+    }:
+        snapshot = subscription_snapshot(obj)
+        user_id = _lookup_billing_user_id(
+            metadata_user_id=snapshot.get("user_id"),
+            customer_id=snapshot.get("customer_id"),
+            subscription_id=snapshot.get("subscription_id"),
+        )
+        if not user_id:
+            logger.warning("Stripe subscription event without a matching user type=%s", event_type)
+            return
+        status = "canceled" if event_type.endswith(".deleted") else snapshot["status"]
+        saved = db.upsert_billing(
+            user_id,
+            customer_id=snapshot.get("customer_id"),
+            subscription_id=snapshot.get("subscription_id"),
+            status=status,
+            price_id=snapshot.get("price_id"),
+            current_period_end=snapshot.get("current_period_end"),
+        )
+        logger.info("billing subscription event user_id=%s status=%s saved=%s", user_id, status, saved)
+        return
+
+    if event_type in {"invoice.payment_failed", "invoice.payment_action_required"}:
+        customer_id = _stripe_ref(obj.get("customer"))
+        subscription_id = _stripe_ref(obj.get("subscription"))
+        user_id = _lookup_billing_user_id(customer_id=customer_id, subscription_id=subscription_id)
+        if not user_id:
+            logger.warning("Stripe invoice event without a matching user type=%s", event_type)
+            return
+        snapshot = billing.retrieve_subscription_snapshot(subscription_id) if subscription_id else None
+        status = (snapshot or {}).get("status") or "past_due"
+        saved = db.upsert_billing(
+            user_id,
+            customer_id=customer_id,
+            subscription_id=subscription_id,
+            status=status,
+            price_id=(snapshot or {}).get("price_id"),
+            current_period_end=(snapshot or {}).get("current_period_end"),
+        )
+        logger.info("billing invoice event user_id=%s status=%s saved=%s", user_id, status, saved)
+
+
+@app.post("/api/v1/billing/webhook")
+async def billing_webhook(request: Request) -> dict[str, bool]:
+    if not billing.is_webhook_configured:
+        raise HTTPException(status_code=503, detail="Billing webhook is not configured")
+    payload = await request.body()
+    signature = request.headers.get("stripe-signature", "")
+    try:
+        billing.construct_event(payload, signature)
+    except Exception:
+        logger.warning("Stripe webhook signature verification failed")
+        raise HTTPException(status_code=400, detail="Invalid webhook signature")
+    try:
+        event = json.loads(payload.decode("utf-8"))
+        event_type = str(event.get("type", ""))
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        obj = data.get("object") if isinstance(data, dict) else {}
+        if isinstance(obj, dict):
+            _process_stripe_event(event_type, obj)
+    except Exception:
+        logger.exception("Stripe webhook processing failed")
+        raise HTTPException(status_code=500, detail="Webhook processing failed")
+    return {"received": True}
+
+
 @app.post("/api/v1/sessions")
 async def create_session(
     req: CreateSessionRequest,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = _optional_user(authorization)
+    if billing.enforce:
+        if not user:
+            raise HTTPException(status_code=401, detail="Sign in and start Pro Pilot to begin a session")
+        record = db.get_billing(user["id"]) if db.is_configured else None
+        if not _is_pro_record(record):
+            raise HTTPException(
+                status_code=402,
+                detail="An active Pro Pilot subscription is required to start a session",
+            )
     session_id = f"vk-{uuid.uuid4().hex[:10]}"
     questions = _generate_questions(req)
 
@@ -484,14 +684,17 @@ async def transcribe(
 @app.post("/api/v1/evaluate")
 async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
     started = time.perf_counter()
-    nim_result = await nim_client.evaluate_answer(
-        question=req.question_text,
-        transcript=req.transcript,
-        role_title=req.role_title,
-        track=req.track,
-        company_name=req.company_name,
-        context=req.context,
-    )
+    if not is_substantive_answer(req.transcript):
+        nim_result = None
+    else:
+        nim_result = await nim_client.evaluate_answer(
+            question=req.question_text,
+            transcript=req.transcript,
+            role_title=req.role_title,
+            track=req.track,
+            company_name=req.company_name,
+            context=req.context,
+        )
 
     if nim_result:
         METRICS["nim_evaluations"] += 1
