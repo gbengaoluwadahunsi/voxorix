@@ -8,13 +8,14 @@ import uuid
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from providers.evaluator import evaluate_locally
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
+from providers.tinyasr_adapter import TinyAsrAdapter
 
 load_dotenv()
 
@@ -34,6 +35,7 @@ app.add_middleware(
 
 nim_client = NvidiaNimClient()
 riva_adapter = RivaPipelineAdapter()
+tinyasr_adapter = TinyAsrAdapter()
 
 # Lightweight in-memory session store for demo/prototype runs
 SESSIONS: dict[str, dict[str, Any]] = {}
@@ -190,6 +192,7 @@ async def healthz() -> dict[str, Any]:
         "version": "1.0.0",
         "uptime_sec": round(time.time() - METRICS["started_at"], 1),
         "nvidia_nim": nim_client.status(),
+        "tinyasr": tinyasr_adapter.status(),
         "pipeline": riva_adapter.capabilities(),
     }
 
@@ -256,6 +259,26 @@ async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
     SESSIONS[session_id] = session
     METRICS["sessions_created"] += 1
     return session
+
+
+@app.post("/api/v1/transcribe")
+async def transcribe(
+    file: UploadFile = File(...),
+    language: str = Form(default="en"),
+) -> dict[str, Any]:
+    """Transcribe uploaded audio using Telegram TinyASR (CPU INT4 Zipformer)."""
+    audio_bytes = await file.read()
+    filename = file.filename or "audio.webm"
+    suffix = os.path.splitext(filename)[1] or ".webm"
+    result = tinyasr_adapter.transcribe_bytes(audio_bytes, suffix=suffix, language=language)
+    if result is None:
+        return {
+            "text": "",
+            "provider": "unavailable",
+            "fallback": "browser_web_speech",
+            "message": "TinyASR is not installed on this runtime. Install `tinyasr` on Python 3.11/3.12 (Linux) or use browser Web Speech API.",
+        }
+    return result
 
 
 @app.post("/api/v1/evaluate")

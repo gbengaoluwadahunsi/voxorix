@@ -92,6 +92,25 @@ export async function createRemoteSession(payload: {
   }
 }
 
+export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<{ text: string; provider: string } | null> {
+  try {
+    const form = new FormData();
+    form.append('file', blob, 'answer.webm');
+    form.append('language', language);
+    const res = await fetch(apiUrl('/api/v1/transcribe'), {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data.text || data.provider === 'unavailable') return null;
+    return { text: data.text, provider: data.provider || 'telegram_tinyasr' };
+  } catch {
+    return null;
+  }
+}
+
 export async function evaluateRemoteAnswer(payload: {
   session_id: string;
   question_id: number;

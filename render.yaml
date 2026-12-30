@@ -8,6 +8,12 @@ services:
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: TINYASR_LANGUAGE
+        value: en
+      - key: TINYASR_THREADS
+        value: "2"
       - key: NVIDIA_API_KEY
         sync: false
       - key: NVIDIA_NIM_BASE_URL
