@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Mic2, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Loader2, Mic2, Upload, Users } from 'lucide-react';
 import { INTERVIEWERS, ROLES, TRACKS } from '../lib/models';
 
 export interface SessionConfig {
@@ -20,19 +20,15 @@ interface SetupProps {
 }
 
 const DEFAULT_ROLE_FOR_TRACK: Record<string, string> = {
-  technical: 'Software Engineer',
   sales_enablement: 'Enterprise Account Executive',
   pitch: 'Founder / Pitch',
-  oral_boards: 'Medical / Legal Candidate',
-  crisis_comms: 'Executive / Spokesperson',
-  cohort_readiness: 'Cohort Graduate',
 };
 
-export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProps) {
+export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: SetupProps) {
   const [roleTouched, setRoleTouched] = useState(false);
   const [cfg, setCfg] = useState<SessionConfig>({
     track: initialTrack,
-    role: DEFAULT_ROLE_FOR_TRACK[initialTrack] || 'Software Engineer',
+    role: DEFAULT_ROLE_FOR_TRACK[initialTrack] || 'Enterprise Account Executive',
     companyName: '',
     difficulty: 'Realistic',
     length: 'quick',
@@ -50,6 +46,22 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
       track: trackId,
       role: roleTouched ? prev.role : DEFAULT_ROLE_FOR_TRACK[trackId] || prev.role,
     }));
+  };
+
+  const handleContextFile = async (file?: File) => {
+    if (!file) return;
+    const ext = file.name.toLowerCase();
+    if (ext.endsWith('.pdf') || ext.endsWith('.docx')) {
+      setUploadNote(`${file.name} selected — paste the key highlights below for sharpest custom questions.`);
+      return;
+    }
+    try {
+      const text = (await file.text()).slice(0, 3500);
+      update('context', text);
+      setUploadNote(`Loaded ${file.name} (${text.trim().split(/\s+/).length} words)`);
+    } catch {
+      setUploadNote('Could not read file — please paste the text below.');
+    }
   };
 
   const activeTrack = TRACKS.find((t) => t.id === cfg.track) || TRACKS[0];
@@ -226,17 +238,37 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
             </div>
 
             <div>
-              <label htmlFor="vk-context" className="mb-1.5 block text-xs font-semibold text-white">
-                Briefing context <span className="font-normal text-slate-500">(optional)</span>
-              </label>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="vk-context" className="text-xs font-semibold text-white">
+                  Briefing context <span className="font-normal text-slate-500">(optional)</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-signal hover:underline"
+                >
+                  <Upload className="h-3 w-3" />
+                  Upload resume / JD / notes
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".txt,.md,.csv,.json,.pdf,.docx"
+                  className="hidden"
+                  onChange={(e) => void handleContextFile(e.target.files?.[0])}
+                />
+              </div>
               <textarea
                 id="vk-context"
                 rows={3}
                 value={cfg.context}
                 onChange={(e) => update('context', e.target.value)}
                 className="w-full resize-none rounded-lg border border-white/[0.14] bg-surface px-3.5 py-2.5 text-sm text-white outline-none transition-colors focus:border-signal"
-                placeholder="Paste a role summary, deal objection, pitch thesis, or oral board prompt..."
+                placeholder="Paste a resume, job description, pitch thesis, or sales objection playbook..."
               />
+              {uploadNote && (
+                <p className="mt-1.5 font-mono text-[10px] text-slate-400">{uploadNote}</p>
+              )}
             </div>
           </div>
 
@@ -263,11 +295,17 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
 
             <button
               type="button"
-              onClick={() => onStart(cfg)}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-6 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 sm:w-auto"
+              disabled={isLaunching}
+              onClick={async () => {
+                setIsLaunching(true);
+                await Promise.resolve(onStart(cfg));
+                setIsLaunching(false);
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-6 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-60 sm:w-auto"
             >
-              Enter Room
-              <ArrowRight className="h-4 w-4" />
+              {isLaunching ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {isLaunching ? 'Tailoring room...' : 'Enter Room'}
+              {!isLaunching && <ArrowRight className="h-4 w-4" />}
             </button>
           </div>
         </div>

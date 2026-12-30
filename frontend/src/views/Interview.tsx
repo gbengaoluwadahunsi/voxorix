@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
-import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
+import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob, type DeliveryMetrics } from '../lib/api';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
 import { evaluateLocally } from '../lib/scoring';
 import { createRecognizer, speakText, stopSpeaking, type RecognizerHandle } from '../lib/speech';
@@ -16,6 +16,28 @@ interface InterviewProps {
   onExit: () => void;
 }
 
+const FILLER_RE = /\b(um|uh|er|ah|like|basically|literally|actually|you know|sort of|kind of)\b/gi;
+
+function computeDeliveryFallback(text: string, durationSec: number): DeliveryMetrics {
+  const clean = text.trim();
+  const wordCount = clean ? clean.split(/\s+/).length : 0;
+  const matches = clean.match(FILLER_RE) || [];
+  const fillers: Record<string, number> = {};
+  for (const m of matches) {
+    const k = m.toLowerCase();
+    fillers[k] = (fillers[k] || 0) + 1;
+  }
+  const wpm = durationSec >= 2 ? Math.round((wordCount / durationSec) * 60) : 0;
+  return {
+    word_count: wordCount,
+    duration_sec: Math.round(durationSec * 10) / 10,
+    wpm,
+    filler_count: matches.length,
+    fillers,
+    longest_pause_sec: 0,
+  };
+}
+
 export function Interview({ sessionId, config, questions, onFinish, onExit }: InterviewProps) {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<EvaluationResult[]>([]);
@@ -25,15 +47,23 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [result, setResult] = useState<EvaluationResult | null>(null);
+  const [delivery, setDelivery] = useState<DeliveryMetrics | null>(null);
+  const [followUpPrompt, setFollowUpPrompt] = useState<string | null>(null);
   const [showModel, setShowModel] = useState(false);
   const recRef = useRef<RecognizerHandle | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordStartedAtRef = useRef<number>(0);
 
-  const current = questions[index];
-  const interviewer = getInterviewerById(current?.interviewerId);
-  const challenger = INTERVIEWERS.find((p) => p.id !== interviewer.id) || INTERVIEWERS[1];
+  const baseQuestion = questions[index];
+  const baseInterviewer = getInterviewerById(baseQuestion?.interviewerId);
+  const challenger = INTERVIEWERS.find((p) => p.id !== baseInterviewer.id) || INTERVIEWERS[1];
+
+  const isFollowUpTurn = Boolean(followUpPrompt);
+  const activePromptText = followUpPrompt || baseQuestion?.text || '';
+  const interviewer = isFollowUpTurn ? challenger : baseInterviewer;
+  const current = baseQuestion;
 
   const stopCapture = () => {
     recRef.current?.stop();
@@ -49,23 +79,25 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   };
 
   useEffect(() => {
-    if (!current) return;
-    speakText(current.text, interviewer.id, {
+    if (!activePromptText) return;
+    speakText(activePromptText, interviewer.id, {
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
     });
 
     // Prefetch upcoming questions in the background so next turns start instantaneously
-    const next = questions[index + 1];
-    if (next) {
-      prefetchTtsAudio(next.text, getInterviewerById(next.interviewerId).id);
+    if (!isFollowUpTurn) {
+      const next = questions[index + 1];
+      if (next) {
+        prefetchTtsAudio(next.text, getInterviewerById(next.interviewerId).id);
+      }
     }
 
     return () => {
       stopSpeaking();
       stopCapture();
     };
-  }, [current?.id]);
+  }, [current?.id, followUpPrompt]);
 
   const toggleMic = async () => {
     if (isListening) {
@@ -121,9 +153,13 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
           if (remote?.text) {
             setTranscript(remote.text);
           }
+          if (remote?.delivery) {
+            setDelivery(remote.delivery);
+          }
           setIsTranscribing(false);
         };
 
+        recordStartedAtRef.current = performance.now();
         recorder.start();
         startedAny = true;
       } catch {
@@ -147,20 +183,35 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     const text = transcript.trim();
     if (!text) return;
 
+    const elapsedSec = recordStartedAtRef.current > 0 ? (performance.now() - recordStartedAtRef.current) / 1000 : 0;
+    if (!delivery) {
+      setDelivery(computeDeliveryFallback(text, elapsedSec));
+    }
+
     setIsEvaluating(true);
     const remote = await evaluateRemoteAnswer({
       session_id: sessionId,
       question_id: current.id,
-      question_text: current.text,
+      question_text: activePromptText,
       transcript: text,
       role_title: config.role,
       track: config.track,
       company_name: config.companyName,
     });
-    const finalEval = remote || evaluateLocally(current.text, text, config.role);
+    const finalEval = remote || evaluateLocally(activePromptText, text, config.role);
     setResult(finalEval);
     setShowModel(false);
     setIsEvaluating(false);
+  };
+
+  const handleAnswerFollowUp = () => {
+    if (!result?.followUpQuestion) return;
+    setFollowUpPrompt(result.followUpQuestion);
+    setResult(null);
+    setTranscript('');
+    setDelivery(null);
+    setShowModel(false);
+    recordStartedAtRef.current = 0;
   };
 
   const handleNext = () => {
@@ -170,7 +221,10 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     setAnswers(nextAnswers);
     setResult(null);
     setTranscript('');
+    setDelivery(null);
+    setFollowUpPrompt(null);
     setShowModel(false);
+    recordStartedAtRef.current = 0;
 
     if (index + 1 >= questions.length) {
       onFinish(nextAnswers);
@@ -263,12 +317,12 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
           <div className="border-b border-white/[0.09] pb-5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
-                {interviewer.name.split(' ')[0]} asks
+                {isFollowUpTurn ? `${interviewer.name.split(' ')[0]} follows up` : `${interviewer.name.split(' ')[0]} asks`}
               </span>
               <button
                 type="button"
                 onClick={() =>
-                  speakText(current.text, interviewer.id, {
+                  speakText(activePromptText, interviewer.id, {
                     onStart: () => setIsSpeaking(true),
                     onEnd: () => setIsSpeaking(false),
                   })
@@ -280,7 +334,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
               </button>
             </div>
             <p className="mt-2 font-serif text-[26px] leading-[1.2] text-white sm:text-[30px]">
-              {current?.text}
+              {activePromptText}
             </p>
           </div>
 
@@ -350,6 +404,36 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               </div>
 
+              {/* Delivery analytics strip (WPM / Fillers / Longest Pause) */}
+              {delivery && (
+                <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-y border-white/[0.08] py-3 text-center">
+                  <div>
+                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                      {delivery.wpm || '—'}
+                    </div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                      Pace (WPM)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                      {delivery.filler_count}
+                    </div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                      Fillers
+                    </div>
+                  </div>
+                  <div>
+                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                      {delivery.longest_pause_sec > 0 ? `${delivery.longest_pause_sec}s` : `${delivery.duration_sec || 0}s`}
+                    </div>
+                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                      {delivery.longest_pause_sec > 0 ? 'Max Pause' : 'Duration'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Clean hairline rubric meters */}
               <div className="space-y-3">
                 {Object.entries(result.dimensions).map(([k, v]) => (
@@ -382,11 +466,23 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               )}
 
-              <div className="border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-slate-300">
-                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                  {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} follows up: ` : 'Follow-up: '}
-                </span>
-                {result.followUpQuestion}
+              <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="text-xs leading-relaxed text-slate-300">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                    {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} chimes in: ` : 'Follow-up: '}
+                  </span>
+                  {result.followUpQuestion}
+                </div>
+                {!isFollowUpTurn && result.followUpQuestion && (
+                  <button
+                    type="button"
+                    onClick={handleAnswerFollowUp}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-3 py-1.5 text-[11px] font-semibold text-signal transition-colors hover:bg-signal/10"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    Answer live
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 sm:flex">

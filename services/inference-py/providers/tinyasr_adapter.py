@@ -1,15 +1,54 @@
-"""Telegram TinyASR on-device CPU speech-to-text adapter with graceful fallback.
+"""Telegram TinyASR on-device CPU speech-to-text adapter with delivery analytics.
 
 Uses `tinyasr` (https://github.com/dkaraush/tinyasr / TelegramMessenger/TinyASR),
 a quantized INT4 Zipformer ASR engine (~30-38 MB per language pack, CPU-only).
+Computes speaking pace (WPM), longest pause, and filler-word counts from word timestamps.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import time
 from typing import Any
+
+
+FILLER_PATTERN = re.compile(r"\b(um|uh|er|ah|like|basically|literally|actually|you know|sort of|kind of)\b", re.IGNORECASE)
+
+
+def compute_delivery_metrics(text: str, words: list[dict[str, Any]]) -> dict[str, Any]:
+    clean = (text or "").strip()
+    tokens = [t for t in re.split(r"\s+", clean) if t]
+    word_count = len(tokens)
+
+    duration_sec = 0.0
+    longest_pause_sec = 0.0
+    if words:
+        first_start = float(words[0].get("start", 0.0) or 0.0)
+        last_end = float(words[-1].get("end", 0.0) or 0.0)
+        duration_sec = max(0.0, last_end - first_start)
+        for i in range(1, len(words)):
+            prev_end = float(words[i - 1].get("end", 0.0) or 0.0)
+            curr_start = float(words[i].get("start", 0.0) or 0.0)
+            gap = curr_start - prev_end
+            if gap > longest_pause_sec:
+                longest_pause_sec = gap
+
+    wpm = round((word_count / duration_sec) * 60) if duration_sec >= 1.5 else 0
+    found_fillers = [m.group(1).lower() for m in FILLER_PATTERN.finditer(clean)]
+    filler_breakdown: dict[str, int] = {}
+    for f in found_fillers:
+        filler_breakdown[f] = filler_breakdown.get(f, 0) + 1
+
+    return {
+        "word_count": word_count,
+        "duration_sec": round(duration_sec, 1),
+        "wpm": wpm,
+        "filler_count": len(found_fillers),
+        "fillers": filler_breakdown,
+        "longest_pause_sec": round(longest_pause_sec, 1),
+    }
 
 
 class TinyAsrAdapter:
@@ -61,6 +100,7 @@ class TinyAsrAdapter:
 
             model = self._get_model()
             result = model.transcribe(tmp_path, language=lang)
+            text = (getattr(result, "text", "") or "").strip()
             words = [
                 {
                     "word": getattr(w, "text", ""),
@@ -70,9 +110,10 @@ class TinyAsrAdapter:
                 for w in (getattr(result, "words", None) or [])
             ]
             return {
-                "text": (getattr(result, "text", "") or "").strip(),
+                "text": text,
                 "language": lang,
                 "words": words,
+                "delivery": compute_delivery_metrics(text, words),
                 "provider": "telegram_tinyasr",
                 "latency_ms": round((time.perf_counter() - started) * 1000, 1),
             }

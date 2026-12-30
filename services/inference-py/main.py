@@ -254,6 +254,31 @@ async def telemetry() -> dict[str, Any]:
 async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
     session_id = f"vk-{uuid.uuid4().hex[:10]}"
     questions = _generate_questions(req)
+
+    # Upgrade to custom NIM-generated questions when the user supplies context or a target company
+    count = 3 if req.length == "quick" else 5
+    if req.context.strip() or req.company_name.strip():
+        custom_qs = await nim_client.generate_questions(
+            role_title=req.role_title,
+            track=req.track,
+            difficulty=req.difficulty,
+            count=count,
+            company_name=req.company_name,
+            context=req.context,
+        )
+        if custom_qs:
+            panel = PERSONA_ORDER.get(req.style.lower(), PERSONA_ORDER["balanced"])
+            questions = [
+                {
+                    "id": i + 1,
+                    "text": text,
+                    "role": req.role_title,
+                    "interviewerId": panel[i % len(panel)] if req.mode.upper() == "PANEL" else panel[0],
+                    "type": "introduction" if i == 0 else ("technical" if req.track in {"technical", "pitch", "oral_boards"} else "behavioral"),
+                }
+                for i, text in enumerate(custom_qs)
+            ]
+
     session = {
         "session_id": session_id,
         "role_title": req.role_title,
@@ -263,6 +288,7 @@ async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
         "style": req.style,
         "company_name": req.company_name,
         "questions": questions,
+        "personalized": bool(req.context.strip() or req.company_name.strip()),
         "created_at": time.time(),
     }
     SESSIONS[session_id] = session

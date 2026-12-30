@@ -110,3 +110,67 @@ class NvidiaNimClient:
         except Exception as exc:
             print(f"[nvidia_nim] exception: {exc}")
             return None
+
+    async def generate_questions(
+        self,
+        *,
+        role_title: str,
+        track: str,
+        difficulty: str,
+        count: int,
+        company_name: str = "",
+        context: str = "",
+    ) -> list[str] | None:
+        if not self.is_configured or (not context.strip() and not company_name.strip()):
+            return None
+
+        system_prompt = (
+            "You are Voxorix's executive interview architect. "
+            f"Generate EXACTLY {count} sharp, realistic, non-generic interview questions tailored to the candidate's "
+            "role, track, company/investor, and provided briefing context (resume, JD, pitch deck, or objection playbook). "
+            'Return ONLY valid JSON: {"questions": ["q1", "q2", ...]}'
+        )
+        user_prompt = (
+            f"Track: {track}\nRole: {role_title}\nDifficulty: {difficulty}\n"
+            f"Company/Investor: {company_name or 'N/A'}\n"
+            f"Briefing context:\n{context.strip()[:3500]}\n"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=18.0) as client:
+                resp = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "temperature": 0.45,
+                        "max_tokens": 700,
+                        "response_format": {"type": "json_object"},
+                        "chat_template_kwargs": {"enable_thinking": False},
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                )
+            if resp.status_code != 200:
+                return None
+            raw = (resp.json()["choices"][0]["message"].get("content") or "").strip()
+            if raw.startswith("```"):
+                raw = raw.strip("`").removeprefix("json").strip()
+            s, e = raw.find("{"), raw.rfind("}")
+            if s != -1 and e != -1:
+                raw = raw[s : e + 1]
+            raw = re.sub(r",\s*([}\]])", r"\1", raw)
+            parsed = json.loads(raw, strict=False)
+            qs = parsed.get("questions")
+            if isinstance(qs, list):
+                cleaned = [str(q).strip() for q in qs if str(q).strip()]
+                if len(cleaned) >= 1:
+                    return cleaned[:count]
+            return None
+        except Exception as exc:
+            print(f"[nvidia_nim] generate_questions failed: {exc}")
+            return None

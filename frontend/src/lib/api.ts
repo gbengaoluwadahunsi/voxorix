@@ -68,6 +68,15 @@ export async function fetchModelStack(): Promise<StackLayer[] | null> {
   }
 }
 
+export interface DeliveryMetrics {
+  word_count: number;
+  duration_sec: number;
+  wpm: number;
+  filler_count: number;
+  fillers: Record<string, number>;
+  longest_pause_sec: number;
+}
+
 export async function createRemoteSession(payload: {
   role_title: string;
   track: string;
@@ -83,7 +92,7 @@ export async function createRemoteSession(payload: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(14000),
     });
     if (!res.ok) return null;
     return await res.json();
@@ -133,7 +142,10 @@ export function prefetchTtsAudio(text: string, interviewerId: string): void {
   void fetchTtsAudio(text, interviewerId);
 }
 
-export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<{ text: string; provider: string } | null> {
+export async function transcribeAudioBlob(
+  blob: Blob,
+  language = 'en'
+): Promise<{ text: string; provider: string; delivery?: DeliveryMetrics } | null> {
   try {
     const form = new FormData();
     form.append('file', blob, 'answer.webm');
@@ -146,7 +158,11 @@ export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<
     if (!res.ok) return null;
     const data = await res.json();
     if (!data.text || data.provider === 'unavailable') return null;
-    return { text: data.text, provider: data.provider || 'telegram_tinyasr' };
+    return {
+      text: data.text,
+      provider: data.provider || 'telegram_tinyasr',
+      delivery: data.delivery,
+    };
   } catch {
     return null;
   }
