@@ -471,7 +471,7 @@ class NeonDatabase:
             logger.exception("list_user_sessions failed")
             return []
 
-    def get_session_detail(self, session_id: str, user_id: int) -> dict[str, Any] | None:
+    def get_session_detail(self, session_id: str, user_id: int | None = None) -> dict[str, Any] | None:
         if not self.is_configured:
             return None
         if not self._ready:
@@ -479,15 +479,26 @@ class NeonDatabase:
         try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT session_id, role_title, track, difficulty, mode, style, company_name,
-                               questions_json, created_at
-                        FROM voxorix_sessions
-                        WHERE session_id = %s AND user_id = %s;
-                        """,
-                        (session_id, user_id),
-                    )
+                    if user_id is None:
+                        cur.execute(
+                            """
+                            SELECT session_id, role_title, track, difficulty, mode, style, company_name,
+                                   questions_json, created_at
+                            FROM voxorix_sessions
+                            WHERE session_id = %s;
+                            """,
+                            (session_id,),
+                        )
+                    else:
+                        cur.execute(
+                            """
+                            SELECT session_id, role_title, track, difficulty, mode, style, company_name,
+                                   questions_json, created_at
+                            FROM voxorix_sessions
+                            WHERE session_id = %s AND user_id = %s;
+                            """,
+                            (session_id, user_id),
+                        )
                     srow = cur.fetchone()
                     if not srow:
                         return None

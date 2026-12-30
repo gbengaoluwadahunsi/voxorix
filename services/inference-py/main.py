@@ -604,6 +604,15 @@ async def get_session(session_id: str, authorization: str | None = Header(defaul
     return detail
 
 
+@app.get("/api/v1/public/sessions/{session_id}")
+async def get_public_session(session_id: str) -> dict[str, Any]:
+    """Read-only shareable report endpoint."""
+    detail = db.get_session_detail(session_id, user_id=None)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Shared report not found")
+    return detail
+
+
 class TtsRequest(BaseModel):
     text: str
     interviewer_id: str = "maya"

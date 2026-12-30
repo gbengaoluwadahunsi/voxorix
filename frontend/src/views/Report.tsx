@@ -1,15 +1,19 @@
-import { ArrowLeft, Download, Lock, Printer } from 'lucide-react';
-import { calibratedBandForScore, TRACKS, type SessionRecord } from '../lib/models';
+import { useState } from 'react';
+import { ArrowLeft, Check, Download, Lock, Printer, RotateCcw, Share2 } from 'lucide-react';
+import { calibratedBandForScore, TRACKS, type QuestionItem, type SessionRecord } from '../lib/models';
 import { ScoreGauge } from '../components/ScoreGauge';
 
 interface ReportProps {
   session: SessionRecord;
   isPro: boolean;
+  isSharedView?: boolean;
   onUpgrade: () => void;
+  onRetryQuestion?: (question: QuestionItem, session: SessionRecord) => void;
   onBack: () => void;
 }
 
-export function Report({ session, isPro, onUpgrade, onBack }: ReportProps) {
+export function Report({ session, isPro, isSharedView = false, onUpgrade, onRetryQuestion, onBack }: ReportProps) {
+  const [copied, setCopied] = useState(false);
   const band = calibratedBandForScore(session.score);
   const valid = session.answers.filter((a) => a && a.score > 0);
   const avgDim = (key: keyof SessionRecord['answers'][number]['dimensions']) => {
@@ -41,6 +45,28 @@ export function Report({ session, isPro, onUpgrade, onBack }: ReportProps) {
     .filter((p): p is number => typeof p === 'number');
   const longestPause = pauseSamples.length ? Math.max(...pauseSamples) : null;
 
+  const weakestIdx = session.questions.reduce((bestIdx, _q, idx) => {
+    const score = session.answers[idx]?.score ?? 0;
+    const bestScore = session.answers[bestIdx]?.score ?? 0;
+    return score < bestScore ? idx : bestIdx;
+  }, 0);
+  const weakestQuestion = session.questions[weakestIdx];
+  const weakestScore = session.answers[weakestIdx]?.score ?? 0;
+
+  const copyShareLink = async () => {
+    const url = new URL(window.location.href);
+    url.pathname = '/report';
+    url.search = `?share=${encodeURIComponent(session.id)}`;
+    url.hash = '';
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      window.prompt('Copy this shareable report link:', url.toString());
+    }
+  };
+
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -62,7 +88,17 @@ export function Report({ session, isPro, onUpgrade, onBack }: ReportProps) {
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to studio
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {!isSharedView && (
+            <button
+              type="button"
+              onClick={() => void copyShareLink()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.14] px-3.5 py-2 text-xs font-semibold text-white hover:bg-surface"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-signal" /> : <Share2 className="h-3.5 w-3.5" />}
+              {copied ? 'Link copied' : 'Share link'}
+            </button>
+          )}
           <button
             type="button"
             onClick={exportJson}
@@ -100,12 +136,24 @@ export function Report({ session, isPro, onUpgrade, onBack }: ReportProps) {
         </header>
 
         {/* Readiness band callout */}
-        <div className="border-b border-white/[0.09] py-6">
-          <div className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: band.color }}>
-            {band.percentile}
+        <div className="flex flex-col gap-4 border-b border-white/[0.09] py-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: band.color }}>
+              {band.percentile}
+            </div>
+            <div className="mt-1 text-lg font-bold text-white">{band.label}</div>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">{band.summary}</p>
           </div>
-          <div className="mt-1 text-lg font-bold text-white">{band.label}</div>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">{band.summary}</p>
+          {!isSharedView && weakestQuestion && onRetryQuestion && (
+            <button
+              type="button"
+              onClick={() => onRetryQuestion(weakestQuestion, session)}
+              className="no-print inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-4 py-2 text-xs font-semibold text-signal transition-colors hover:bg-signal/10"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Retry Weakest ({weakestScore})
+            </button>
+          )}
         </div>
 
         {/* Hairline 5-dimension rubric strip (Pro) */}

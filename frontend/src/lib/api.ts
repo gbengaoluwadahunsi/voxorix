@@ -604,6 +604,67 @@ export async function fetchRemoteSessions(): Promise<SessionRecord[]> {
 
 const INTERVIEWER_CYCLE: Array<'maya' | 'jonas' | 'amina'> = ['maya', 'jonas', 'amina'];
 
+function parseRemoteSessionDetail(data: RemoteSessionDetail): SessionRecord {
+  const original = Array.isArray(data.questions) ? data.questions : [];
+  const evals = Array.isArray(data.evaluations) ? data.evaluations : [];
+  const usedTexts = new Set<string>();
+  const questions: QuestionItem[] = [];
+  const answers: EvaluationResult[] = [];
+
+  for (const ev of evals) {
+    const match = original.find((q) => !usedTexts.has(q.text) && q.text === ev.question_text);
+    const q: QuestionItem =
+      match ||
+      {
+        id: ev.question_id,
+        text: ev.question_text,
+        role: data.role_title || '',
+        interviewerId: INTERVIEWER_CYCLE[questions.length % INTERVIEWER_CYCLE.length],
+        type: 'behavioral',
+        isFollowUp: true,
+      };
+    usedTexts.add(q.text);
+    questions.push(q);
+    answers.push({
+      transcript: ev.transcript || '',
+      score: ev.score ?? 0,
+      dimensions: {
+        clarity: Number(ev.dimensions?.clarity ?? 0),
+        relevance: Number(ev.dimensions?.relevance ?? 0),
+        structure: Number(ev.dimensions?.structure ?? 0),
+        evidence: Number(ev.dimensions?.evidence ?? 0),
+        conciseness: Number(ev.dimensions?.conciseness ?? 0),
+      },
+      feedback: ev.feedback || '',
+      improvedAnswer: ev.improved_answer || '',
+      coachingBreakdown: { whatToInclude: '', howToStructure: '', whyItWorks: '' },
+      coachingMessage: ev.coaching_message || '',
+      followUpQuestion: ev.follow_up_question || '',
+      retryRequired: Boolean(ev.retry_required),
+      provider: ev.provider || 'nvidia_nim',
+      model: ev.model || '',
+      latencyMs: Number(ev.latency_ms ?? 0),
+      delivery: ev.delivery || undefined,
+    });
+  }
+
+  const scored = answers.filter((a) => a.score > 0);
+  const score = scored.length ? Math.round(scored.reduce((sum, a) => sum + a.score, 0) / scored.length) : 0;
+  return {
+    id: data.session_id,
+    role: data.role_title || '',
+    track: data.track || '',
+    companyName: data.company_name || '',
+    score,
+    answered: answers.length,
+    total: questions.length,
+    date: formatRemoteDate(data.created_at),
+    questions,
+    answers,
+    provider: answers[0]?.provider || 'cloud',
+  };
+}
+
 export async function fetchRemoteSession(sessionId: string): Promise<SessionRecord | null> {
   if (!getAuthToken()) return null;
   try {
@@ -612,65 +673,19 @@ export async function fetchRemoteSession(sessionId: string): Promise<SessionReco
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as RemoteSessionDetail;
-    const original = Array.isArray(data.questions) ? data.questions : [];
-    const evals = Array.isArray(data.evaluations) ? data.evaluations : [];
-    const usedTexts = new Set<string>();
-    const questions: QuestionItem[] = [];
-    const answers: EvaluationResult[] = [];
+    return parseRemoteSessionDetail((await res.json()) as RemoteSessionDetail);
+  } catch {
+    return null;
+  }
+}
 
-    for (const ev of evals) {
-      const match = original.find((q) => !usedTexts.has(q.text) && q.text === ev.question_text);
-      const q: QuestionItem =
-        match ||
-        {
-          id: ev.question_id,
-          text: ev.question_text,
-          role: data.role_title || '',
-          interviewerId: INTERVIEWER_CYCLE[questions.length % INTERVIEWER_CYCLE.length],
-          type: 'behavioral',
-          isFollowUp: true,
-        };
-      usedTexts.add(q.text);
-      questions.push(q);
-      answers.push({
-        transcript: ev.transcript || '',
-        score: ev.score ?? 0,
-        dimensions: {
-          clarity: Number(ev.dimensions?.clarity ?? 0),
-          relevance: Number(ev.dimensions?.relevance ?? 0),
-          structure: Number(ev.dimensions?.structure ?? 0),
-          evidence: Number(ev.dimensions?.evidence ?? 0),
-          conciseness: Number(ev.dimensions?.conciseness ?? 0),
-        },
-        feedback: ev.feedback || '',
-        improvedAnswer: ev.improved_answer || '',
-        coachingBreakdown: { whatToInclude: '', howToStructure: '', whyItWorks: '' },
-        coachingMessage: ev.coaching_message || '',
-        followUpQuestion: ev.follow_up_question || '',
-        retryRequired: Boolean(ev.retry_required),
-        provider: ev.provider || 'nvidia_nim',
-        model: ev.model || '',
-        latencyMs: Number(ev.latency_ms ?? 0),
-        delivery: ev.delivery || undefined,
-      });
-    }
-
-    const scored = answers.filter((a) => a.score > 0);
-    const score = scored.length ? Math.round(scored.reduce((sum, a) => sum + a.score, 0) / scored.length) : 0;
-    return {
-      id: data.session_id,
-      role: data.role_title || '',
-      track: data.track || '',
-      companyName: data.company_name || '',
-      score,
-      answered: answers.length,
-      total: questions.length,
-      date: formatRemoteDate(data.created_at),
-      questions,
-      answers,
-      provider: answers[0]?.provider || 'cloud',
-    };
+export async function fetchPublicSession(sessionId: string): Promise<SessionRecord | null> {
+  try {
+    const res = await fetch(apiUrl(`/api/v1/public/sessions/${encodeURIComponent(sessionId)}`), {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    return parseRemoteSessionDetail((await res.json()) as RemoteSessionDetail);
   } catch {
     return null;
   }

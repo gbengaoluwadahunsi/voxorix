@@ -6,6 +6,7 @@ import {
   fetchBillingStatus,
   fetchGatewayHealth,
   fetchMe,
+  fetchPublicSession,
   fetchRemoteSession,
   fetchRemoteSessions,
   logoutUser,
@@ -69,6 +70,8 @@ export default function App() {
   const [weeklyUsage, setWeeklyUsage] = useState(() => getWeeklySessionUsage());
   const [cloudSessions, setCloudSessions] = useState<SessionRecord[]>([]);
   const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
+  const [isSharedReport, setIsSharedReport] = useState(false);
+  const [warmingUp, setWarmingUp] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
@@ -85,11 +88,35 @@ export default function App() {
 
   const navigate = useCallback((next: Route) => {
     setRoute(next);
+    if (next !== 'report') setIsSharedReport(false);
     const targetPath = ROUTE_PATHS[next] || '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({ route: next }, '', targetPath);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Load shareable read-only report if ?share=<session_id> is in the URL
+  useEffect(() => {
+    const shareId = new URLSearchParams(window.location.search).get('share');
+    if (!shareId) return;
+    let alive = true;
+    const localMatch = loadSessions().find((s) => s.id === shareId);
+    if (localMatch) {
+      setActiveReport(localMatch);
+      setIsSharedReport(true);
+      setRoute('report');
+      return;
+    }
+    void fetchPublicSession(shareId).then((remote) => {
+      if (!alive || !remote) return;
+      setActiveReport(remote);
+      setIsSharedReport(true);
+      setRoute('report');
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const refreshBilling = useCallback(async () => {
@@ -182,6 +209,7 @@ export default function App() {
         ? cfg
         : { ...cfg, mode: 'SINGLE', length: 'quick' };
 
+      const warmTimer = window.setTimeout(() => setWarmingUp(true), 450);
       const remoteResult = await createRemoteSession({
         role_title: effectiveCfg.role,
         track: effectiveCfg.track,
@@ -192,6 +220,8 @@ export default function App() {
         company_name: effectiveCfg.companyName,
         context: effectiveCfg.context,
       });
+      window.clearTimeout(warmTimer);
+      setWarmingUp(false);
 
       if (!remoteResult.ok && (remoteResult.paymentRequired || remoteResult.authRequired)) {
         void refreshBilling();
@@ -263,10 +293,34 @@ export default function App() {
         const detail = await fetchRemoteSession(s.id);
         if (detail) record = detail;
       }
+      setIsSharedReport(false);
       setActiveReport(record);
       navigate('report');
     },
     [authUser, navigate]
+  );
+
+  const handleRetryQuestion = useCallback(
+    (question: QuestionItem, session: SessionRecord) => {
+      const retryCfg: SessionConfig = {
+        track: session.track,
+        role: session.role,
+        companyName: session.companyName,
+        difficulty: 'Realistic',
+        length: 'quick',
+        style: 'Balanced',
+        mode: 'SINGLE',
+        context: '',
+      };
+      prefetchTtsAudio(question.text, question.interviewerId);
+      setActiveSession({
+        id: `vk-retry-${Date.now()}`,
+        config: retryCfg,
+        questions: [question],
+      });
+      navigate('interview');
+    },
+    [navigate]
   );
 
   return (
@@ -282,6 +336,12 @@ export default function App() {
         onSignIn={() => setAuthOpen(true)}
         onSignOut={() => void handleSignOut()}
       />
+
+      {(warmingUp || (!health.online && health.gatewayService !== 'checking' && (route === 'setup' || route === 'interview'))) && (
+        <div className="no-print border-b border-signal/25 bg-signal/10 px-4 py-2 text-center font-mono text-[11px] text-signal">
+          Preparing your interviewer… waking up the live scoring room (may take a few seconds).
+        </div>
+      )}
 
       <main>
         <Suspense
@@ -345,8 +405,10 @@ export default function App() {
             (activeReport ? (
               <Report
                 session={activeReport}
-                isPro={isPro}
+                isPro={isPro || isSharedReport}
+                isSharedView={isSharedReport}
                 onUpgrade={() => navigate('billing')}
+                onRetryQuestion={handleRetryQuestion}
                 onBack={() => navigate('dashboard')}
               />
             ) : (

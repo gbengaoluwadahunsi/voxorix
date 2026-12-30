@@ -95,6 +95,58 @@ export function Dashboard({ sessions, user, billing, onSignIn, onUpgrade, onStar
         </div>
       </div>
 
+      {/* Score Trend Sparkline across recent sessions */}
+      {(() => {
+        const trend = [...scored].slice(0, 10).reverse();
+        if (trend.length < 2) return null;
+        const w = 640;
+        const h = 110;
+        const padX = 16;
+        const padY = 14;
+        const innerW = w - padX * 2;
+        const innerH = h - padY * 2;
+        const points = trend.map((s, i) => {
+          const x = padX + (i / (trend.length - 1)) * innerW;
+          const y = padY + (1 - Math.max(0, Math.min(100, s.score)) / 100) * innerH;
+          return { x, y, score: s.score, label: s.date };
+        });
+        const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const areaPath = `${linePath} L${points[points.length - 1].x.toFixed(1)},${(h - padY).toFixed(1)} L${points[0].x.toFixed(1)},${(h - padY).toFixed(1)} Z`;
+        const passY = padY + (1 - 65 / 100) * innerH;
+
+        return (
+          <div className="border-b border-white/[0.08] py-6">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
+                Readiness Score Trend · Last {trend.length} Sessions
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                Dashed line = 65 pass bar
+              </span>
+            </div>
+            <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full overflow-visible" role="img" aria-label="Readiness score trend chart">
+              <line
+                x1={padX}
+                y1={passY}
+                x2={w - padX}
+                y2={passY}
+                stroke="currentColor"
+                strokeDasharray="4 4"
+                className="text-slate-300 dark:text-white/15"
+              />
+              <path d={areaPath} fill="#10B981" fillOpacity="0.1" />
+              <path d={linePath} fill="none" stroke="#10B981" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              {points.map((p, i) => (
+                <g key={`${p.label}-${i}`}>
+                  <circle cx={p.x} cy={p.y} r="3.5" fill="#10B981" />
+                  <title>{`${p.label}: ${p.score}/100`}</title>
+                </g>
+              ))}
+            </svg>
+          </div>
+        );
+      })()}
+
       {/* Two-column lower workspace */}
       <div className="mt-10 grid gap-10 lg:grid-cols-[1.4fr_1fr] lg:gap-14">
         {/* Session Ledger */}
