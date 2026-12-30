@@ -129,12 +129,12 @@ export function Billing({ user, billing, onSignIn, onRefresh, onBack }: BillingP
         </div>
       )}
       {error && (
-        <div className="mt-6 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+        <div className="mt-6 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
           {error}
         </div>
       )}
       {billing?.configured && billing.enforce && !active && (
-        <div className="mt-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        <div className="mt-6 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
           {user
             ? `An active ${planName} subscription is required to start new rooms on this workspace.`
             : `Sign in and activate ${planName} to start new rooms on this workspace.`}

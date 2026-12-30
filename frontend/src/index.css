@@ -73,8 +73,10 @@ html.dark .glass-panel {
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Native light/dark text harmonization without !important */
-html:not(.dark) .text-white {
+/* Native light/dark text, border, and divider harmonization */
+html:not(.dark) .text-white,
+html:not(.dark) .hover\:text-white:hover,
+html:not(.dark) .group:hover .group-hover\:text-white {
   color: rgb(12 15 20);
 }
 html:not(.dark) .text-slate-100,
@@ -93,11 +95,12 @@ html:not(.dark) .text-slate-500 {
 html:not(.dark) .text-signal {
   color: rgb(5 150 105);
 }
-html:not(.dark) [class*='border-white/'] {
+html:not(.dark) [class*='border-white/'],
+html:not(.dark) [class*='divide-white/'] > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(12, 15, 20, 0.11);
 }
 html:not(.dark) [class*='bg-white/'] {
-  background-color: rgba(12, 15, 20, 0.045);
+  background-color: rgba(12, 15, 20, 0.055);
 }
 html:not(.dark) .bg-signal {
   color: #032219;

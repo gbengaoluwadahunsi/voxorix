@@ -53,7 +53,7 @@ export function Navbar({ route, onNavigate, theme, onToggleTheme, user, billing,
                 >
                   {label}
                   {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-white" />
+                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-ink" />
                   )}
                 </button>
               );
