@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal';
 import { Navbar, type Route } from './components/Navbar';
 import {
@@ -16,13 +16,15 @@ import {
 } from './lib/api';
 import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
 import { getWeeklySessionUsage, loadSessions, recordWeeklySessionStart, saveSession } from './lib/storage';
-import { Architecture } from './views/Architecture';
-import { Billing } from './views/Billing';
-import { Dashboard } from './views/Dashboard';
-import { Interview } from './views/Interview';
 import { Landing } from './views/Landing';
-import { Report } from './views/Report';
-import { Setup, type SessionConfig } from './views/Setup';
+import type { SessionConfig } from './views/Setup';
+
+const Architecture = lazy(() => import('./views/Architecture').then((m) => ({ default: m.Architecture })));
+const Billing = lazy(() => import('./views/Billing').then((m) => ({ default: m.Billing })));
+const Dashboard = lazy(() => import('./views/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Interview = lazy(() => import('./views/Interview').then((m) => ({ default: m.Interview })));
+const Report = lazy(() => import('./views/Report').then((m) => ({ default: m.Report })));
+const Setup = lazy(() => import('./views/Setup').then((m) => ({ default: m.Setup })));
 
 const INITIAL_HEALTH: GatewayHealth = {
   online: false,
@@ -282,30 +284,15 @@ export default function App() {
       />
 
       <main>
-        {route === 'landing' && <Landing onNavigate={navigate} onQuickTrack={handleQuickTrack} />}
-        {route === 'setup' && (
-          <Setup
-            initialTrack={initialTrack}
-            isPro={isPro}
-            weeklyUsed={weeklyUsage.used}
-            weeklyLimit={weeklyUsage.limit}
-            onUpgrade={() => navigate('billing')}
-            onBack={() => navigate('landing')}
-            onStart={handleStartSession}
-          />
-        )}
-        {route === 'interview' &&
-          (activeSession ? (
-            <Interview
-              sessionId={activeSession.id}
-              config={activeSession.config}
-              questions={activeSession.questions}
-              isPro={isPro}
-              onUpgrade={() => navigate('billing')}
-              onFinish={handleFinishSession}
-              onExit={() => navigate('dashboard')}
-            />
-          ) : (
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-6xl px-4 py-16 text-center font-mono text-xs uppercase tracking-[0.14em] text-slate-400">
+              Loading studio...
+            </div>
+          }
+        >
+          {route === 'landing' && <Landing onNavigate={navigate} onQuickTrack={handleQuickTrack} />}
+          {route === 'setup' && (
             <Setup
               initialTrack={initialTrack}
               isPro={isPro}
@@ -315,32 +302,30 @@ export default function App() {
               onBack={() => navigate('landing')}
               onStart={handleStartSession}
             />
-          ))}
-        {route === 'dashboard' && (
-          <Dashboard
-            sessions={sessions}
-            user={authUser}
-            billing={billing}
-            onSignIn={() => setAuthOpen(true)}
-            onUpgrade={() => navigate('billing')}
-            onStartNew={(track) => {
-              if (track) setInitialTrack(track);
-              navigate('setup');
-            }}
-            onOpenReport={(s) => {
-              void handleOpenReport(s);
-            }}
-          />
-        )}
-        {route === 'report' &&
-          (activeReport ? (
-            <Report
-              session={activeReport}
-              isPro={isPro}
-              onUpgrade={() => navigate('billing')}
-              onBack={() => navigate('dashboard')}
-            />
-          ) : (
+          )}
+          {route === 'interview' &&
+            (activeSession ? (
+              <Interview
+                sessionId={activeSession.id}
+                config={activeSession.config}
+                questions={activeSession.questions}
+                isPro={isPro}
+                onUpgrade={() => navigate('billing')}
+                onFinish={handleFinishSession}
+                onExit={() => navigate('dashboard')}
+              />
+            ) : (
+              <Setup
+                initialTrack={initialTrack}
+                isPro={isPro}
+                weeklyUsed={weeklyUsage.used}
+                weeklyLimit={weeklyUsage.limit}
+                onUpgrade={() => navigate('billing')}
+                onBack={() => navigate('landing')}
+                onStart={handleStartSession}
+              />
+            ))}
+          {route === 'dashboard' && (
             <Dashboard
               sessions={sessions}
               user={authUser}
@@ -355,17 +340,42 @@ export default function App() {
                 void handleOpenReport(s);
               }}
             />
-          ))}
-        {route === 'billing' && (
-          <Billing
-            user={authUser}
-            billing={billing}
-            onSignIn={() => setAuthOpen(true)}
-            onRefresh={refreshBilling}
-            onBack={() => navigate('dashboard')}
-          />
-        )}
-        {route === 'architecture' && <Architecture health={health} />}
+          )}
+          {route === 'report' &&
+            (activeReport ? (
+              <Report
+                session={activeReport}
+                isPro={isPro}
+                onUpgrade={() => navigate('billing')}
+                onBack={() => navigate('dashboard')}
+              />
+            ) : (
+              <Dashboard
+                sessions={sessions}
+                user={authUser}
+                billing={billing}
+                onSignIn={() => setAuthOpen(true)}
+                onUpgrade={() => navigate('billing')}
+                onStartNew={(track) => {
+                  if (track) setInitialTrack(track);
+                  navigate('setup');
+                }}
+                onOpenReport={(s) => {
+                  void handleOpenReport(s);
+                }}
+              />
+            ))}
+          {route === 'billing' && (
+            <Billing
+              user={authUser}
+              billing={billing}
+              onSignIn={() => setAuthOpen(true)}
+              onRefresh={refreshBilling}
+              onBack={() => navigate('dashboard')}
+            />
+          )}
+          {route === 'architecture' && <Architecture health={health} />}
+        </Suspense>
       </main>
 
       <footer className="no-print border-t border-white/[0.06] px-4 pb-24 pt-8 text-center font-mono text-[11px] text-slate-500 md:pb-8">

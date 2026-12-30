@@ -414,6 +414,32 @@ export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<
   }
 }
 
+function mapEvaluationPayload(
+  data: Record<string, any>,
+  fallbackTranscript: string,
+  fallbackDelivery?: DeliveryMetrics
+): EvaluationResult {
+  return {
+    transcript: data.transcript || fallbackTranscript,
+    score: data.score ?? 0,
+    dimensions: data.dimensions,
+    feedback: data.feedback || '',
+    improvedAnswer: data.improved_answer || '',
+    coachingBreakdown: {
+      whatToInclude: data.coaching_breakdown?.what_to_include || '',
+      howToStructure: data.coaching_breakdown?.how_to_structure || '',
+      whyItWorks: data.coaching_breakdown?.why_it_works || '',
+    },
+    coachingMessage: data.coaching_message || '',
+    followUpQuestion: data.follow_up_question || '',
+    retryRequired: Boolean(data.retry_required),
+    provider: data.inference_meta?.provider || 'fastapi',
+    model: data.inference_meta?.model || 'voxorix-star-rubric-v1',
+    latencyMs: data.inference_meta?.latency_ms ?? 0,
+    delivery: (data.delivery as DeliveryMetrics | null) || fallbackDelivery,
+  };
+}
+
 export async function evaluateRemoteAnswer(payload: {
   session_id: string;
   question_id: number;
@@ -434,27 +460,72 @@ export async function evaluateRemoteAnswer(payload: {
     });
     if (!res.ok) return null;
     const data = await res.json();
-    return {
-      transcript: data.transcript || payload.transcript,
-      score: data.score ?? 0,
-      dimensions: data.dimensions,
-      feedback: data.feedback || '',
-      improvedAnswer: data.improved_answer || '',
-      coachingBreakdown: {
-        whatToInclude: data.coaching_breakdown?.what_to_include || '',
-        howToStructure: data.coaching_breakdown?.how_to_structure || '',
-        whyItWorks: data.coaching_breakdown?.why_it_works || '',
-      },
-      coachingMessage: data.coaching_message || '',
-      followUpQuestion: data.follow_up_question || '',
-      retryRequired: Boolean(data.retry_required),
-      provider: data.inference_meta?.provider || 'fastapi',
-      model: data.inference_meta?.model || 'voxorix-star-rubric-v1',
-      latencyMs: data.inference_meta?.latency_ms ?? 0,
-      delivery: (data.delivery as DeliveryMetrics | null) || payload.delivery,
-    } as EvaluationResult;
+    return mapEvaluationPayload(data, payload.transcript, payload.delivery);
   } catch {
     return null;
+  }
+}
+
+export async function evaluateRemoteAnswerStream(
+  payload: {
+    session_id: string;
+    question_id: number;
+    question_text: string;
+    transcript: string;
+    role_title: string;
+    track: string;
+    company_name: string;
+    context?: string;
+    delivery?: DeliveryMetrics;
+  },
+  onStatus?: (message: string) => void
+): Promise<EvaluationResult | null> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/evaluate/stream'), {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok || !res.body) {
+      return evaluateRemoteAnswer(payload);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalEval: EvaluationResult | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() || '';
+      for (const frame of frames) {
+        for (const line of frame.split('\n')) {
+          if (!line.startsWith('data:')) continue;
+          try {
+            const evt = JSON.parse(line.slice(5).trim()) as {
+              event?: string;
+              message?: string;
+              evaluation?: Record<string, any>;
+            };
+            if (evt.event === 'status' && evt.message) {
+              onStatus?.(evt.message);
+            } else if (evt.event === 'done' && evt.evaluation) {
+              finalEval = mapEvaluationPayload(evt.evaluation, payload.transcript, payload.delivery);
+            }
+          } catch {
+            // ignore malformed SSE frame
+          }
+        }
+      }
+    }
+
+    return finalEval || evaluateRemoteAnswer(payload);
+  } catch {
+    return evaluateRemoteAnswer(payload);
   }
 }
 

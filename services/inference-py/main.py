@@ -14,7 +14,7 @@ from typing import Any
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from providers.auth import generate_token, hash_password, hash_token, verify_password
@@ -611,11 +611,13 @@ class TtsRequest(BaseModel):
 
 @app.post("/api/v1/tts")
 async def synthesize_tts(req: TtsRequest) -> Response:
-    """Generate natural gender-matched persona voice audio (MP3)."""
-    audio = await tts_adapter.synthesize_mp3(req.text, interviewer_id=req.interviewer_id)
-    if not audio:
+    """Stream natural gender-matched persona voice audio (MP3)."""
+    if not tts_adapter.is_available or not (req.text or "").strip():
         return Response(status_code=503, content=b"", media_type="audio/mpeg")
-    return Response(content=audio, media_type="audio/mpeg")
+    return StreamingResponse(
+        tts_adapter.stream_mp3(req.text, interviewer_id=req.interviewer_id),
+        media_type="audio/mpeg",
+    )
 
 
 @app.post("/api/v1/extract-context")
@@ -735,3 +737,110 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
     }
     db.save_evaluation(response)
     return response
+
+
+@app.post("/api/v1/evaluate/stream")
+async def evaluate_stream(req: EvaluateRequest) -> StreamingResponse:
+    """Stream real-time LLM evaluation progress and return the final structured score."""
+
+    async def event_gen():
+        started = time.perf_counter()
+
+        def sse(payload: dict[str, Any]) -> str:
+            return f"data: {json.dumps(payload)}\n\n"
+
+        if not is_substantive_answer(req.transcript):
+            result = evaluate_locally(req.question_text, req.transcript, req.role_title)
+            meta = {
+                "provider": "local_deterministic",
+                "model": "voxorix-star-rubric-v1",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+            METRICS["local_evaluations"] += 1
+            METRICS["evaluations_total"] += 1
+            final_resp = {
+                "session_id": req.session_id,
+                "question_id": req.question_id,
+                "question_text": req.question_text,
+                "transcript": req.transcript,
+                "score": result.get("overall", 0),
+                "dimensions": {
+                    "clarity": 0,
+                    "relevance": 0,
+                    "structure": 0,
+                    "evidence": 0,
+                    "conciseness": 0,
+                },
+                "feedback": result.get("feedback", ""),
+                "improved_answer": result.get("improved_answer", ""),
+                "coaching_breakdown": result.get("coaching_breakdown", {}),
+                "coaching_message": result.get("coaching_message", ""),
+                "follow_up_question": result.get("follow_up_question", ""),
+                "retry_required": True,
+                "delivery": req.delivery,
+                "inference_meta": meta,
+            }
+            db.save_evaluation(final_resp)
+            yield sse({"event": "done", "evaluation": final_resp})
+            return
+
+        yield sse({"event": "status", "message": "Scoring response across 5 STAR dimensions..."})
+
+        nim_result: dict[str, Any] | None = None
+        token_chars = 0
+        async for item in nim_client.stream_evaluate_answer(
+            question=req.question_text,
+            transcript=req.transcript,
+            role_title=req.role_title,
+            track=req.track,
+            company_name=req.company_name,
+            context=req.context,
+        ):
+            if item["type"] == "delta":
+                token_chars += len(item["text"])
+                if token_chars % 48 < len(item["text"]):
+                    yield sse({"event": "status", "message": "Generating tailored coaching & follow-up..."})
+            elif item["type"] == "result":
+                nim_result = item["data"]
+
+        if nim_result:
+            METRICS["nim_evaluations"] += 1
+            meta = nim_result.pop("_meta", {"provider": "nvidia_nim", "model": nim_client.model})
+            result = nim_result
+            result.setdefault("retry_required", result.get("overall", 0) == 0)
+        else:
+            METRICS["local_evaluations"] += 1
+            result = evaluate_locally(req.question_text, req.transcript, req.role_title)
+            meta = {
+                "provider": "local_deterministic",
+                "model": "voxorix-star-rubric-v1",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+
+        METRICS["evaluations_total"] += 1
+        final_resp = {
+            "session_id": req.session_id,
+            "question_id": req.question_id,
+            "question_text": req.question_text,
+            "transcript": req.transcript,
+            "score": result.get("overall", 0),
+            "dimensions": {
+                "clarity": result.get("clarity", 0),
+                "relevance": result.get("relevance", 0),
+                "structure": result.get("structure", 0),
+                "evidence": result.get("evidence", 0),
+                "conciseness": result.get("conciseness", 0),
+            },
+            "feedback": result.get("feedback", ""),
+            "improved_answer": result.get("improved_answer", ""),
+            "coaching_breakdown": result.get("coaching_breakdown", {}),
+            "coaching_message": result.get("coaching_message", ""),
+            "follow_up_question": result.get("follow_up_question", ""),
+            "retry_required": bool(result.get("retry_required", False)),
+            "delivery": req.delivery,
+            "inference_meta": meta,
+        }
+        db.save_evaluation(final_resp)
+        yield sse({"event": "done", "evaluation": final_resp})
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")

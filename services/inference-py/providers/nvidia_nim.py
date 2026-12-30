@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -182,3 +183,98 @@ class NvidiaNimClient:
         except Exception:
             logger.exception("NIM generate_questions failed")
             return None
+
+    async def stream_evaluate_answer(
+        self,
+        *,
+        question: str,
+        transcript: str,
+        role_title: str,
+        track: str,
+        company_name: str = "",
+        context: str = "",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream evaluation tokens from NVIDIA NIM and yield a final parsed result."""
+        if not self.is_configured:
+            return
+
+        system_prompt = (
+            "You are Voxorix's real-time executive interview evaluator. "
+            "Score the candidate answer rigorously using a 5-dimension STAR rubric "
+            "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
+            "CRITICAL RULE: If the transcript is gibberish, nonsensical, mic-check noise, or has fewer than 6 meaningful words, "
+            "you MUST set clarity=0, relevance=0, structure=0, evidence=0, conciseness=0, and overall=0. "
+            "Make follow_up_question one concise, spoken, answer-specific challenge that quotes or "
+            "presses the candidate's weakest claim so the panel can ask it aloud immediately. "
+            "Return ONLY valid JSON matching this schema: "
+            '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
+            '"overall":int,"feedback":str,"improved_answer":str,'
+            '"coaching_breakdown":{"what_to_include":str,"how_to_structure":str,"why_it_works":str},'
+            '"coaching_message":str,"follow_up_question":str}'
+        )
+        user_prompt = (
+            f"Track: {track}\nRole: {role_title}\nCompany: {company_name or 'N/A'}\n"
+            f"Briefing context: {context.strip()[:1200] if context else 'N/A'}\n"
+            f"Question: {question}\nCandidate transcript: {transcript}\n"
+        )
+
+        started = time.perf_counter()
+        buf: list[str] = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                async with client.stream(
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "temperature": 0.25,
+                        "max_tokens": 900,
+                        "stream": True,
+                        "chat_template_kwargs": {"enable_thinking": False},
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                ) as resp:
+                    if resp.status_code != 200:
+                        logger.warning("NIM stream returned HTTP %s", resp.status_code)
+                        return
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        chunk_str = line[5:].strip()
+                        if chunk_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(chunk_str)
+                            delta = chunk["choices"][0]["delta"].get("content") or ""
+                            if delta:
+                                buf.append(delta)
+                                yield {"type": "delta", "text": delta}
+                        except Exception:
+                            continue
+
+            raw_content = "".join(buf).strip()
+            if not raw_content:
+                return
+            if raw_content.startswith("```"):
+                raw_content = raw_content.strip("`").removeprefix("json").strip()
+            s, e = raw_content.find("{"), raw_content.rfind("}")
+            if s != -1 and e != -1:
+                raw_content = raw_content[s : e + 1]
+            raw_content = re.sub(r",\s*([}\]])", r"\1", raw_content)
+            parsed = json.loads(raw_content, strict=False)
+            parsed["_meta"] = {
+                "provider": "nvidia_nim",
+                "model": self.model,
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+            yield {"type": "result", "data": parsed}
+        except Exception:
+            logger.exception("NIM stream_evaluate_answer failed")
+            return

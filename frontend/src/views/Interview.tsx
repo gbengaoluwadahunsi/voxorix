@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Lock, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
-import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
+import { evaluateRemoteAnswerStream, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
 import { analyzeDelivery, type DeliveryMetrics, type WordTiming } from '../lib/delivery';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
 import { evaluateLocally } from '../lib/scoring';
@@ -28,6 +28,7 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [evalStatus, setEvalStatus] = useState('Evaluating...');
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [delivery, setDelivery] = useState<DeliveryMetrics | null>(null);
   const [wordTimings, setWordTimings] = useState<WordTiming[]>([]);
@@ -172,17 +173,21 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
     setDelivery(finalDelivery);
 
     setIsEvaluating(true);
-    const remote = await evaluateRemoteAnswer({
-      session_id: sessionId,
-      question_id: current.id,
-      question_text: activePromptText,
-      transcript: text,
-      role_title: config.role,
-      track: config.track,
-      company_name: config.companyName,
-      context: config.context,
-      delivery: finalDelivery,
-    });
+    setEvalStatus('Scoring response...');
+    const remote = await evaluateRemoteAnswerStream(
+      {
+        session_id: sessionId,
+        question_id: current.id,
+        question_text: activePromptText,
+        transcript: text,
+        role_title: config.role,
+        track: config.track,
+        company_name: config.companyName,
+        context: config.context,
+        delivery: finalDelivery,
+      },
+      (msg) => setEvalStatus(msg)
+    );
     const finalEval = remote || { ...evaluateLocally(activePromptText, text, config.role), delivery: finalDelivery };
     finalEval.delivery = finalEval.delivery || finalDelivery;
     setResult(finalEval);
@@ -408,7 +413,7 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-5 py-3 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-1 sm:text-sm"
                 >
                   {isEvaluating || isTranscribing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {isTranscribing ? 'Transcribing...' : isEvaluating ? 'Evaluating...' : 'Evaluate Answer'}
+                  {isTranscribing ? 'Transcribing...' : isEvaluating ? evalStatus : 'Evaluate Answer'}
                 </button>
               </div>
             </div>
