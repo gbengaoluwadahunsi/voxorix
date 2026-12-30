@@ -112,18 +112,38 @@ html:not(.dark) .bg-signal {
   color: #f4f5f7;
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+html:not(.dark) .stage-frame .text-white,
+html:not(.dark) .stage-frame .hover\:text-white:hover,
 .stage-frame .text-white {
-  color: #f4f5f7;
+  color: #f8fafc;
 }
+html:not(.dark) .stage-frame .text-slate-100,
+html:not(.dark) .stage-frame .text-slate-200,
+.stage-frame .text-slate-100,
+.stage-frame .text-slate-200 {
+  color: #e2e8f0;
+}
+html:not(.dark) .stage-frame .text-slate-300,
 .stage-frame .text-slate-300 {
   color: #cbd5e1;
 }
+html:not(.dark) .stage-frame .text-slate-400,
 .stage-frame .text-slate-400 {
   color: #94a3b8;
 }
+html:not(.dark) .stage-frame .text-slate-500,
+.stage-frame .text-slate-500 {
+  color: #94a3b8;
+}
+html:not(.dark) .stage-frame .text-signal,
+.stage-frame .text-signal {
+  color: #34d399;
+}
+html:not(.dark) .stage-frame [class*='border-white/'],
 .stage-frame [class*='border-white/'] {
   border-color: rgba(255, 255, 255, 0.14);
 }
+html:not(.dark) .stage-frame [class*='bg-white/'],
 .stage-frame [class*='bg-white/'] {
   background-color: rgba(255, 255, 255, 0.06);
 }
