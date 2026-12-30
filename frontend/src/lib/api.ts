@@ -1,7 +1,49 @@
+import type { DeliveryMetrics, WordTiming } from './delivery';
+export type { DeliveryMetrics, WordTiming };
+import type { EvaluationResult, QuestionItem, SessionRecord } from './models';
+
 const API_BASE = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
+}
+
+export const AUTH_TOKEN_KEY = 'voxorix_auth_token_v1';
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // storage unavailable
+  }
+}
+
+function authHeaders(base: Record<string, string> = {}): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { ...base, Authorization: `Bearer ${token}` } : base;
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { detail?: unknown };
+    if (typeof data.detail === 'string') return data.detail;
+    if (Array.isArray(data.detail) && data.detail.length) {
+      const first = data.detail[0] as { msg?: string };
+      if (first?.msg) return String(first.msg);
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export interface GatewayHealth {
@@ -23,24 +65,37 @@ export interface StackLayer {
   active: boolean;
 }
 
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+}
+
+export interface AuthResult {
+  ok: boolean;
+  token?: string;
+  user?: AuthUser;
+  error?: string;
+}
+
 export async function fetchGatewayHealth(): Promise<GatewayHealth> {
   try {
     const res = await fetch(apiUrl('/healthz'), { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error('offline');
     const data = await res.json();
-    const up = data.upstream || {};
+    const up = data.upstream || data;
     const nim = up.nvidia_nim || {};
     const pipe = up.pipeline || {};
     return {
       online: data.status === 'ok',
-      gatewayService: data.service || 'voxorix-gateway-go',
-      inferenceOnline: Boolean(data.upstream_ok),
+      gatewayService: data.service || 'voxorix-inference-py',
+      inferenceOnline: data.upstream_ok !== undefined ? Boolean(data.upstream_ok) : data.status === 'ok',
       inferenceMode: nim.mode || 'hybrid_fallback',
       activeModel: nim.model || 'voxorix-star-rubric-v1',
       rivaConfigured: Boolean(pipe.asr?.configured),
       a2fConfigured: Boolean(pipe.avatar?.configured),
       uptimeSec: data.uptime_sec || 0,
-      totalRequests: data.stats?.total_requests || 0,
+      totalRequests: data.stats?.total_requests ?? data.evaluations_total ?? 0,
     };
   } catch {
     return {
@@ -68,13 +123,63 @@ export async function fetchModelStack(): Promise<StackLayer[] | null> {
   }
 }
 
-export interface DeliveryMetrics {
-  word_count: number;
-  duration_sec: number;
-  wpm: number;
-  filler_count: number;
-  fillers: Record<string, number>;
-  longest_pause_sec: number;
+async function authRequest(path: string, body: Record<string, string>): Promise<AuthResult> {
+  try {
+    const res = await fetch(apiUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { ok: false, error: await readError(res, 'Authentication failed') };
+    const data = (await res.json()) as { token?: string; user?: AuthUser };
+    return { ok: true, token: data.token, user: data.user };
+  } catch {
+    return { ok: false, error: 'Could not reach the account service. Please try again.' };
+  }
+}
+
+export function registerUser(email: string, password: string, name: string): Promise<AuthResult> {
+  return authRequest('/api/v1/auth/register', { email, password, name });
+}
+
+export function loginUser(email: string, password: string): Promise<AuthResult> {
+  return authRequest('/api/v1/auth/login', { email, password });
+}
+
+export async function fetchMe(): Promise<AuthUser | null> {
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(apiUrl('/api/v1/auth/me'), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 401) {
+      setAuthToken(null);
+      return null;
+    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as { user?: AuthUser };
+    return data.user || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function logoutUser(): Promise<void> {
+  const token = getAuthToken();
+  if (!token) return;
+  try {
+    await fetch(apiUrl('/api/v1/auth/logout'), {
+      method: 'POST',
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // local token is still cleared below
+  }
+  setAuthToken(null);
 }
 
 export async function createRemoteSession(payload: {
@@ -90,9 +195,9 @@ export async function createRemoteSession(payload: {
   try {
     const res = await fetch(apiUrl('/api/v1/sessions'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(14000),
+      signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) return null;
     return await res.json();
@@ -118,7 +223,7 @@ export async function fetchTtsAudio(text: string, interviewerId: string): Promis
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, interviewer_id: interviewerId }),
-        signal: AbortSignal.timeout(5500),
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return null;
       const blob = await res.blob();
@@ -142,10 +247,15 @@ export function prefetchTtsAudio(text: string, interviewerId: string): void {
   void fetchTtsAudio(text, interviewerId);
 }
 
-export async function transcribeAudioBlob(
-  blob: Blob,
-  language = 'en'
-): Promise<{ text: string; provider: string; delivery?: DeliveryMetrics } | null> {
+export interface TranscribeResult {
+  text: string;
+  provider: string;
+  words: WordTiming[];
+  latencyMs: number;
+  delivery?: DeliveryMetrics;
+}
+
+export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<TranscribeResult | null> {
   try {
     const form = new FormData();
     form.append('file', blob, 'answer.webm');
@@ -156,11 +266,28 @@ export async function transcribeAudioBlob(
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) return null;
-    const data = await res.json();
+    const data = (await res.json()) as {
+      text?: string;
+      provider?: string;
+      latency_ms?: number;
+      words?: Array<{ word?: string; text?: string; start?: number; end?: number }>;
+      delivery?: DeliveryMetrics;
+    };
     if (!data.text || data.provider === 'unavailable') return null;
+    const words: WordTiming[] = Array.isArray(data.words)
+      ? data.words
+          .map((w) => ({
+            word: String(w.word ?? w.text ?? ''),
+            start: Number(w.start ?? 0),
+            end: Number(w.end ?? 0),
+          }))
+          .filter((w) => w.word.trim().length > 0)
+      : [];
     return {
       text: data.text,
       provider: data.provider || 'telegram_tinyasr',
+      words,
+      latencyMs: Number(data.latency_ms ?? 0),
       delivery: data.delivery,
     };
   } catch {
@@ -176,11 +303,13 @@ export async function evaluateRemoteAnswer(payload: {
   role_title: string;
   track: string;
   company_name: string;
+  context?: string;
+  delivery?: DeliveryMetrics;
 }) {
   try {
     const res = await fetch(apiUrl('/api/v1/evaluate'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(25000),
     });
@@ -203,6 +332,154 @@ export async function evaluateRemoteAnswer(payload: {
       provider: data.inference_meta?.provider || 'fastapi',
       model: data.inference_meta?.model || 'voxorix-star-rubric-v1',
       latencyMs: data.inference_meta?.latency_ms ?? 0,
+      delivery: (data.delivery as DeliveryMetrics | null) || payload.delivery,
+    } as EvaluationResult;
+  } catch {
+    return null;
+  }
+}
+
+function formatRemoteDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+interface RemoteSessionSummary {
+  session_id: string;
+  role_title?: string;
+  track?: string;
+  company_name?: string;
+  created_at?: string;
+  answered?: number;
+  total?: number;
+  avg_score?: number;
+}
+
+interface RemoteEvaluation {
+  question_id: number;
+  question_text: string;
+  transcript?: string;
+  score?: number;
+  dimensions?: Record<string, number>;
+  feedback?: string;
+  improved_answer?: string;
+  coaching_message?: string;
+  follow_up_question?: string;
+  retry_required?: boolean;
+  provider?: string;
+  model?: string;
+  latency_ms?: number;
+  delivery?: DeliveryMetrics | null;
+}
+
+interface RemoteSessionDetail {
+  session_id: string;
+  role_title?: string;
+  track?: string;
+  company_name?: string;
+  created_at?: string;
+  questions?: QuestionItem[];
+  evaluations?: RemoteEvaluation[];
+}
+
+export async function fetchRemoteSessions(): Promise<SessionRecord[]> {
+  if (!getAuthToken()) return [];
+  try {
+    const res = await fetch(apiUrl('/api/v1/sessions'), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { sessions?: RemoteSessionSummary[] };
+    const rows = Array.isArray(data.sessions) ? data.sessions : [];
+    return rows.map((row) => ({
+      id: row.session_id,
+      role: row.role_title || '',
+      track: row.track || '',
+      companyName: row.company_name || '',
+      score: row.avg_score ?? 0,
+      answered: row.answered ?? 0,
+      total: row.total ?? 0,
+      date: formatRemoteDate(row.created_at),
+      questions: [],
+      answers: [],
+      provider: 'cloud',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+const INTERVIEWER_CYCLE: Array<'maya' | 'jonas' | 'amina'> = ['maya', 'jonas', 'amina'];
+
+export async function fetchRemoteSession(sessionId: string): Promise<SessionRecord | null> {
+  if (!getAuthToken()) return null;
+  try {
+    const res = await fetch(apiUrl(`/api/v1/sessions/${encodeURIComponent(sessionId)}`), {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as RemoteSessionDetail;
+    const original = Array.isArray(data.questions) ? data.questions : [];
+    const evals = Array.isArray(data.evaluations) ? data.evaluations : [];
+    const usedTexts = new Set<string>();
+    const questions: QuestionItem[] = [];
+    const answers: EvaluationResult[] = [];
+
+    for (const ev of evals) {
+      const match = original.find((q) => !usedTexts.has(q.text) && q.text === ev.question_text);
+      const q: QuestionItem =
+        match ||
+        {
+          id: ev.question_id,
+          text: ev.question_text,
+          role: data.role_title || '',
+          interviewerId: INTERVIEWER_CYCLE[questions.length % INTERVIEWER_CYCLE.length],
+          type: 'behavioral',
+          isFollowUp: true,
+        };
+      usedTexts.add(q.text);
+      questions.push(q);
+      answers.push({
+        transcript: ev.transcript || '',
+        score: ev.score ?? 0,
+        dimensions: {
+          clarity: Number(ev.dimensions?.clarity ?? 0),
+          relevance: Number(ev.dimensions?.relevance ?? 0),
+          structure: Number(ev.dimensions?.structure ?? 0),
+          evidence: Number(ev.dimensions?.evidence ?? 0),
+          conciseness: Number(ev.dimensions?.conciseness ?? 0),
+        },
+        feedback: ev.feedback || '',
+        improvedAnswer: ev.improved_answer || '',
+        coachingBreakdown: { whatToInclude: '', howToStructure: '', whyItWorks: '' },
+        coachingMessage: ev.coaching_message || '',
+        followUpQuestion: ev.follow_up_question || '',
+        retryRequired: Boolean(ev.retry_required),
+        provider: ev.provider || 'nvidia_nim',
+        model: ev.model || '',
+        latencyMs: Number(ev.latency_ms ?? 0),
+        delivery: ev.delivery || undefined,
+      });
+    }
+
+    const scored = answers.filter((a) => a.score > 0);
+    const score = scored.length ? Math.round(scored.reduce((sum, a) => sum + a.score, 0) / scored.length) : 0;
+    return {
+      id: data.session_id,
+      role: data.role_title || '',
+      track: data.track || '',
+      companyName: data.company_name || '',
+      score,
+      answered: answers.length,
+      total: questions.length,
+      date: formatRemoteDate(data.created_at),
+      questions,
+      answers,
+      provider: answers[0]?.provider || 'cloud',
     };
   } catch {
     return null;

@@ -26,6 +26,9 @@ const DEFAULT_ROLE_FOR_TRACK: Record<string, string> = {
 
 export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: SetupProps) {
   const [roleTouched, setRoleTouched] = useState(false);
+  const [uploadNote, setUploadNote] = useState('');
+  const [isLaunching, setIsLaunching] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [cfg, setCfg] = useState<SessionConfig>({
     track: initialTrack,
     role: DEFAULT_ROLE_FOR_TRACK[initialTrack] || 'Enterprise Account Executive',

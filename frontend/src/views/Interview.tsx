@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
-import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob, type DeliveryMetrics } from '../lib/api';
+import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
+import { analyzeDelivery, type DeliveryMetrics, type WordTiming } from '../lib/delivery';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
 import { evaluateLocally } from '../lib/scoring';
 import { createRecognizer, speakText, stopSpeaking, type RecognizerHandle } from '../lib/speech';
@@ -12,33 +13,12 @@ interface InterviewProps {
   sessionId: string;
   config: SessionConfig;
   questions: QuestionItem[];
-  onFinish: (answers: EvaluationResult[]) => void;
+  onFinish: (answers: EvaluationResult[], questions: QuestionItem[]) => void;
   onExit: () => void;
 }
 
-const FILLER_RE = /\b(um|uh|er|ah|like|basically|literally|actually|you know|sort of|kind of)\b/gi;
-
-function computeDeliveryFallback(text: string, durationSec: number): DeliveryMetrics {
-  const clean = text.trim();
-  const wordCount = clean ? clean.split(/\s+/).length : 0;
-  const matches = clean.match(FILLER_RE) || [];
-  const fillers: Record<string, number> = {};
-  for (const m of matches) {
-    const k = m.toLowerCase();
-    fillers[k] = (fillers[k] || 0) + 1;
-  }
-  const wpm = durationSec >= 2 ? Math.round((wordCount / durationSec) * 60) : 0;
-  return {
-    word_count: wordCount,
-    duration_sec: Math.round(durationSec * 10) / 10,
-    wpm,
-    filler_count: matches.length,
-    fillers,
-    longest_pause_sec: 0,
-  };
-}
-
 export function Interview({ sessionId, config, questions, onFinish, onExit }: InterviewProps) {
+  const [roomQuestions, setRoomQuestions] = useState<QuestionItem[]>(questions);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<EvaluationResult[]>([]);
   const [transcript, setTranscript] = useState('');
@@ -48,7 +28,8 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [delivery, setDelivery] = useState<DeliveryMetrics | null>(null);
-  const [followUpPrompt, setFollowUpPrompt] = useState<string | null>(null);
+  const [wordTimings, setWordTimings] = useState<WordTiming[]>([]);
+  const [recordedDuration, setRecordedDuration] = useState(0);
   const [showModel, setShowModel] = useState(false);
   const recRef = useRef<RecognizerHandle | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -56,14 +37,11 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   const audioChunksRef = useRef<Blob[]>([]);
   const recordStartedAtRef = useRef<number>(0);
 
-  const baseQuestion = questions[index];
-  const baseInterviewer = getInterviewerById(baseQuestion?.interviewerId);
-  const challenger = INTERVIEWERS.find((p) => p.id !== baseInterviewer.id) || INTERVIEWERS[1];
-
-  const isFollowUpTurn = Boolean(followUpPrompt);
-  const activePromptText = followUpPrompt || baseQuestion?.text || '';
-  const interviewer = isFollowUpTurn ? challenger : baseInterviewer;
-  const current = baseQuestion;
+  const current = roomQuestions[index];
+  const isFollowUpTurn = Boolean(current?.isFollowUp);
+  const interviewer = getInterviewerById(current?.interviewerId);
+  const challenger = INTERVIEWERS.find((p) => p.id !== interviewer.id) || INTERVIEWERS[1];
+  const activePromptText = current?.text || '';
 
   const stopCapture = () => {
     recRef.current?.stop();
@@ -85,19 +63,16 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
       onEnd: () => setIsSpeaking(false),
     });
 
-    // Prefetch upcoming questions in the background so next turns start instantaneously
-    if (!isFollowUpTurn) {
-      const next = questions[index + 1];
-      if (next) {
-        prefetchTtsAudio(next.text, getInterviewerById(next.interviewerId).id);
-      }
+    const next = roomQuestions[index + 1];
+    if (next) {
+      prefetchTtsAudio(next.text, getInterviewerById(next.interviewerId).id);
     }
 
     return () => {
       stopSpeaking();
       stopCapture();
     };
-  }, [current?.id, followUpPrompt]);
+  }, [current?.id, activePromptText]);
 
   const toggleMic = async () => {
     if (isListening) {
@@ -106,18 +81,17 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     }
     stopSpeaking();
     setIsSpeaking(false);
+    setDelivery(null);
+    setWordTimings([]);
+    setRecordedDuration(0);
+    recordStartedAtRef.current = performance.now();
 
     let startedAny = false;
 
-    // 1. Live in-browser preview via Web Speech API (if supported)
     const rec = createRecognizer({
       onTranscript: (text) => setTranscript(text),
-      onError: () => {
-        // Keep MediaRecorder running even if SpeechRecognition fails (e.g. Firefox/Safari)
-      },
-      onEnd: () => {
-        // Handled by stopCapture
-      },
+      onError: () => {},
+      onEnd: () => {},
     });
     if (rec) {
       recRef.current = rec;
@@ -125,7 +99,6 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
       startedAny = true;
     }
 
-    // 2. Capture raw audio blob for server-side TinyASR transcription on stop
     if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -148,15 +121,19 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
           const blob = new Blob(chunks, { type: mimeType });
           if (blob.size < 1000) return;
 
+          const elapsed = recordStartedAtRef.current > 0 ? (performance.now() - recordStartedAtRef.current) / 1000 : 0;
+          setRecordedDuration(elapsed);
           setIsTranscribing(true);
-          const remote = await transcribeAudioBlob(blob, 'en');
-          if (remote?.text) {
-            setTranscript(remote.text);
+          try {
+            const remote = await transcribeAudioBlob(blob, 'en');
+            if (remote?.text) {
+              setTranscript(remote.text);
+              setWordTimings(remote.words);
+              setDelivery(analyzeDelivery(remote.text, remote.words, elapsed));
+            }
+          } finally {
+            setIsTranscribing(false);
           }
-          if (remote?.delivery) {
-            setDelivery(remote.delivery);
-          }
-          setIsTranscribing(false);
         };
 
         recordStartedAtRef.current = performance.now();
@@ -176,7 +153,10 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
 
   const submitAnswer = async () => {
     if (!current || isEvaluating) return;
-    stopCapture();
+    if (isListening) {
+      stopCapture();
+      return;
+    }
     stopSpeaking();
     setIsSpeaking(false);
 
@@ -184,9 +164,8 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     if (!text) return;
 
     const elapsedSec = recordStartedAtRef.current > 0 ? (performance.now() - recordStartedAtRef.current) / 1000 : 0;
-    if (!delivery) {
-      setDelivery(computeDeliveryFallback(text, elapsedSec));
-    }
+    const finalDelivery = analyzeDelivery(text, wordTimings, recordedDuration || elapsedSec);
+    setDelivery(finalDelivery);
 
     setIsEvaluating(true);
     const remote = await evaluateRemoteAnswer({
@@ -197,37 +176,55 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
       role_title: config.role,
       track: config.track,
       company_name: config.companyName,
+      context: config.context,
+      delivery: finalDelivery,
     });
-    const finalEval = remote || evaluateLocally(activePromptText, text, config.role);
+    const finalEval = remote || { ...evaluateLocally(activePromptText, text, config.role), delivery: finalDelivery };
+    finalEval.delivery = finalEval.delivery || finalDelivery;
     setResult(finalEval);
     setShowModel(false);
     setIsEvaluating(false);
   };
 
-  const handleAnswerFollowUp = () => {
-    if (!result?.followUpQuestion) return;
-    setFollowUpPrompt(result.followUpQuestion);
+  const resetTurn = () => {
     setResult(null);
     setTranscript('');
     setDelivery(null);
+    setWordTimings([]);
+    setRecordedDuration(0);
     setShowModel(false);
     recordStartedAtRef.current = 0;
   };
 
+  const handleAnswerFollowUp = () => {
+    if (!result?.followUpQuestion || !current || isFollowUpTurn) return;
+    const followUpText = result.followUpQuestion.trim();
+    if (!followUpText) return;
+    const nextAnswers = [...answers, result];
+    setAnswers(nextAnswers);
+    const maxId = roomQuestions.reduce((max, q) => Math.max(max, q.id), 0);
+    const followUpQuestion: QuestionItem = {
+      id: maxId + 1,
+      text: followUpText,
+      role: current.role,
+      interviewerId: challenger.id,
+      type: 'behavioral',
+      isFollowUp: true,
+    };
+    const nextQuestions = [...roomQuestions.slice(0, index + 1), followUpQuestion, ...roomQuestions.slice(index + 1)];
+    setRoomQuestions(nextQuestions);
+    resetTurn();
+    setIndex(index + 1);
+  };
+
   const handleNext = () => {
     if (!result) return;
-    const nextAnswers = [...answers];
-    nextAnswers[index] = result;
+    const nextAnswers = [...answers, result];
     setAnswers(nextAnswers);
-    setResult(null);
-    setTranscript('');
-    setDelivery(null);
-    setFollowUpPrompt(null);
-    setShowModel(false);
-    recordStartedAtRef.current = 0;
+    resetTurn();
 
-    if (index + 1 >= questions.length) {
-      onFinish(nextAnswers);
+    if (index + 1 >= roomQuestions.length) {
+      onFinish(nextAnswers, roomQuestions);
     } else {
       setIndex((i) => i + 1);
     }
@@ -242,18 +239,24 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
     );
   };
 
+  const displayPause =
+    delivery?.longestPauseSec != null
+      ? `${delivery.longestPauseSec}s`
+      : delivery?.durationSec
+        ? `${delivery.durationSec}s`
+        : '—';
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-      {/* Minimal progress header */}
       <div className="mb-5 flex items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
         <div className="flex min-w-0 flex-1 items-center gap-4">
           <span className="tabular-nums shrink-0 font-mono text-xs font-semibold text-white">
-            {String(index + 1).padStart(2, '0')} / {String(questions.length).padStart(2, '0')}
+            {String(index + 1).padStart(2, '0')} / {String(roomQuestions.length).padStart(2, '0')}
           </span>
           <div className="h-[2px] w-full max-w-[180px] overflow-hidden bg-white/[0.1]">
             <div
               className="h-full bg-signal transition-all duration-500"
-              style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%` }}
+              style={{ width: `${((index + (result ? 1 : 0)) / roomQuestions.length) * 100}%` }}
             />
           </div>
           <span className="hidden truncate text-xs text-slate-400 sm:inline">{config.role}</span>
@@ -263,7 +266,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
           type="button"
           onClick={() => {
             stopSpeaking();
-            recRef.current?.stop();
+            stopCapture();
             onExit();
           }}
           className="text-xs font-medium text-slate-400 transition-colors hover:text-white"
@@ -273,7 +276,6 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.08fr_1fr] lg:gap-10">
-        {/* Left: Broadcast Stage + Panel Strip */}
         <div className="space-y-3">
           {config.mode === 'PANEL' && (
             <div className="grid grid-cols-3 border-b border-white/[0.08] pb-3">
@@ -307,13 +309,11 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
             interviewer={interviewer}
             isSpeaking={isSpeaking}
             isListening={isListening}
-            providerLabel={result ? `${result.score}/100 · ${result.latencyMs}ms` : 'Voxorix Live'}
+            providerLabel={result ? `${result.score}/100 · ${result.latencyMs}ms` : isFollowUpTurn ? 'Live follow-up' : 'Voxorix Live'}
           />
         </div>
 
-        {/* Right: Distraction-free prompt & response / evaluation sheet */}
         <div className="flex flex-col justify-between">
-          {/* Active Prompt */}
           <div className="border-b border-white/[0.09] pb-5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
@@ -362,7 +362,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 />
                 <div className="mt-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-500">
                   <span>{transcript.trim() ? transcript.trim().split(/\s+/).length : 0} words</span>
-                  <span>{isTranscribing ? 'Refining transcript...' : 'Aim for 45–90 words'}</span>
+                  <span>{isTranscribing ? 'Refining transcript & delivery...' : 'Aim for 45–90 words'}</span>
                 </div>
               </div>
 
@@ -382,7 +382,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
 
                 <button
                   type="button"
-                  disabled={!transcript.trim() || isEvaluating || isTranscribing}
+                  disabled={!transcript.trim() || isEvaluating || isTranscribing || isListening}
                   onClick={submitAnswer}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-5 py-3 text-xs font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-1 sm:text-sm"
                 >
@@ -404,20 +404,19 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               </div>
 
-              {/* Delivery analytics strip (WPM / Fillers / Longest Pause) */}
               {delivery && (
                 <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-y border-white/[0.08] py-3 text-center">
                   <div>
                     <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {delivery.wpm || '—'}
+                      {delivery.wpm ?? '—'}
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                      Pace (WPM)
+                      Pace{delivery.pace ? ` · ${delivery.pace}` : ' (WPM)'}
                     </div>
                   </div>
                   <div>
                     <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {delivery.filler_count}
+                      {delivery.fillerCount}
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
                       Fillers
@@ -425,16 +424,15 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                   </div>
                   <div>
                     <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {delivery.longest_pause_sec > 0 ? `${delivery.longest_pause_sec}s` : `${delivery.duration_sec || 0}s`}
+                      {displayPause}
                     </div>
                     <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                      {delivery.longest_pause_sec > 0 ? 'Max Pause' : 'Duration'}
+                      {delivery.longestPauseSec != null ? 'Longest Pause' : 'Duration'}
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Clean hairline rubric meters */}
               <div className="space-y-3">
                 {Object.entries(result.dimensions).map(([k, v]) => (
                   <div key={k} className="grid grid-cols-[84px_1fr_32px] items-center gap-3 text-xs">
@@ -466,24 +464,26 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               )}
 
-              <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="text-xs leading-relaxed text-slate-300">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                    {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} chimes in: ` : 'Follow-up: '}
-                  </span>
-                  {result.followUpQuestion}
+              {result.followUpQuestion && (
+                <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="text-xs leading-relaxed text-slate-300">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                      {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} chimes in: ` : 'Follow-up: '}
+                    </span>
+                    {result.followUpQuestion}
+                  </div>
+                  {!isFollowUpTurn && (
+                    <button
+                      type="button"
+                      onClick={handleAnswerFollowUp}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-3 py-1.5 text-[11px] font-semibold text-signal transition-colors hover:bg-signal/10"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Answer live
+                    </button>
+                  )}
                 </div>
-                {!isFollowUpTurn && result.followUpQuestion && (
-                  <button
-                    type="button"
-                    onClick={handleAnswerFollowUp}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-3 py-1.5 text-[11px] font-semibold text-signal transition-colors hover:bg-signal/10"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                    Answer live
-                  </button>
-                )}
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2.5 sm:flex">
                 <button
@@ -506,7 +506,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                   onClick={handleNext}
                   className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-5 py-2.5 text-xs font-semibold text-obsidian hover:opacity-90 sm:ml-auto"
                 >
-                  {index + 1 >= questions.length ? 'View Report' : 'Next Question'}
+                  {index + 1 >= roomQuestions.length ? 'View Report' : 'Next Question'}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
