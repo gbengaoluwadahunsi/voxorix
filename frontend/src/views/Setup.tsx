@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, Mic2, Upload, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, Lock, Mic2, Upload, Users } from 'lucide-react';
 import { extractContextFile } from '../lib/api';
 import { INTERVIEWERS, ROLES, TRACKS } from '../lib/models';
 
@@ -16,6 +16,10 @@ export interface SessionConfig {
 
 interface SetupProps {
   initialTrack?: string;
+  isPro: boolean;
+  weeklyUsed: number;
+  weeklyLimit: number;
+  onUpgrade: () => void;
   onBack: () => void;
   onStart: (cfg: SessionConfig) => void;
 }
@@ -25,7 +29,15 @@ const DEFAULT_ROLE_FOR_TRACK: Record<string, string> = {
   pitch: 'Founder / Pitch',
 };
 
-export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: SetupProps) {
+export function Setup({
+  initialTrack = 'sales_enablement',
+  isPro,
+  weeklyUsed,
+  weeklyLimit,
+  onUpgrade,
+  onBack,
+  onStart,
+}: SetupProps) {
   const [roleTouched, setRoleTouched] = useState(false);
   const [uploadNote, setUploadNote] = useState('');
   const [isLaunching, setIsLaunching] = useState(false);
@@ -37,9 +49,10 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
     difficulty: 'Realistic',
     length: 'quick',
     style: 'Balanced',
-    mode: 'PANEL',
+    mode: isPro ? 'PANEL' : 'SINGLE',
     context: '',
   });
+  const limitReached = !isPro && weeklyUsed >= weeklyLimit;
 
   const update = <K extends keyof SessionConfig>(k: K, v: SessionConfig[K]) =>
     setCfg((prev) => ({ ...prev, [k]: v }));
@@ -194,21 +207,30 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
               <div>
                 <span className="mb-1.5 block text-xs font-semibold text-white">Room format</span>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['SINGLE', 'PANEL'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => update('mode', m)}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
-                        cfg.mode === m
-                          ? 'border-ink bg-ink text-obsidian'
-                          : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {m === 'PANEL' ? <Users className="h-3.5 w-3.5" /> : <Mic2 className="h-3.5 w-3.5" />}
-                      {m === 'PANEL' ? 'Panel (3)' : '1-on-1'}
-                    </button>
-                  ))}
+                  {(['SINGLE', 'PANEL'] as const).map((m) => {
+                    const locked = m === 'PANEL' && !isPro;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => (locked ? onUpgrade() : update('mode', m))}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                          cfg.mode === m
+                            ? 'border-ink bg-ink text-obsidian'
+                            : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {locked ? (
+                          <Lock className="h-3 w-3 text-signal" />
+                        ) : m === 'PANEL' ? (
+                          <Users className="h-3.5 w-3.5" />
+                        ) : (
+                          <Mic2 className="h-3.5 w-3.5" />
+                        )}
+                        {m === 'PANEL' ? 'Panel (3)' : '1-on-1'}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -218,20 +240,24 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
                   {[
                     { id: 'quick' as const, label: '3 Questions' },
                     { id: 'standard' as const, label: '5 Questions' },
-                  ].map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => update('length', l.id)}
-                      className={`rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
-                        cfg.length === l.id
-                          ? 'border-ink bg-ink text-obsidian'
-                          : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
+                  ].map((l) => {
+                    const locked = l.id === 'standard' && !isPro;
+                    return (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => (locked ? onUpgrade() : update('length', l.id))}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                          cfg.length === l.id
+                            ? 'border-ink bg-ink text-obsidian'
+                            : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {locked && <Lock className="h-3 w-3 text-signal" />}
+                        {l.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -263,11 +289,11 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
                 </label>
                 <button
                   type="button"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => (isPro ? fileRef.current?.click() : onUpgrade())}
                   className="inline-flex items-center gap-1.5 text-[11px] font-medium text-signal hover:underline"
                 >
-                  <Upload className="h-3 w-3" />
-                  Upload resume / JD / notes
+                  {isPro ? <Upload className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                  {isPro ? 'Upload resume / JD / notes' : 'Upload resume / JD (Pro)'}
                 </button>
                 <input
                   ref={fileRef}
@@ -308,24 +334,36 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
                 <div className="font-bold text-white">{activeTrack.title}</div>
                 <div className="text-slate-400">
                   {cfg.mode === 'PANEL' ? 'Maya, Jonas & Sophia' : '1-on-1 interviewer'} · {cfg.style}
+                  {!isPro ? ` · ${weeklyUsed}/${weeklyLimit} free sessions this week` : ''}
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={isLaunching}
-              onClick={async () => {
-                setIsLaunching(true);
-                await Promise.resolve(onStart(cfg));
-                setIsLaunching(false);
-              }}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-6 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-60 sm:w-auto"
-            >
-              {isLaunching ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {isLaunching ? 'Tailoring room...' : 'Enter Room'}
-              {!isLaunching && <ArrowRight className="h-4 w-4" />}
-            </button>
+            {limitReached ? (
+              <button
+                type="button"
+                onClick={onUpgrade}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-signal px-6 py-3 text-sm font-bold text-obsidian transition-opacity hover:opacity-90 sm:w-auto"
+              >
+                <Lock className="h-4 w-4" />
+                Weekly Limit Reached · Upgrade
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isLaunching}
+                onClick={async () => {
+                  setIsLaunching(true);
+                  await Promise.resolve(onStart(cfg));
+                  setIsLaunching(false);
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink px-6 py-3 text-sm font-semibold text-obsidian transition-opacity hover:opacity-90 disabled:opacity-60 sm:w-auto"
+              >
+                {isLaunching ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {isLaunching ? 'Tailoring room...' : 'Enter Room'}
+                {!isLaunching && <ArrowRight className="h-4 w-4" />}
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -15,7 +15,7 @@ import {
   type GatewayHealth,
 } from './lib/api';
 import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
-import { loadSessions, saveSession } from './lib/storage';
+import { getWeeklySessionUsage, loadSessions, recordWeeklySessionStart, saveSession } from './lib/storage';
 import { Architecture } from './views/Architecture';
 import { Billing } from './views/Billing';
 import { Dashboard } from './views/Dashboard';
@@ -64,6 +64,7 @@ export default function App() {
   const [initialTrack, setInitialTrack] = useState<string>('sales_enablement');
   const [health, setHealth] = useState<GatewayHealth>(INITIAL_HEALTH);
   const [localSessions, setLocalSessions] = useState<SessionRecord[]>(() => loadSessions());
+  const [weeklyUsage, setWeeklyUsage] = useState(() => getWeeklySessionUsage());
   const [cloudSessions, setCloudSessions] = useState<SessionRecord[]>([]);
   const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -166,22 +167,28 @@ export default function App() {
     [navigate]
   );
 
+  const isPro = Boolean(billing?.active);
+
   const handleStartSession = useCallback(
     async (cfg: SessionConfig) => {
-      if (billing?.configured && billing.enforce && !billing.active) {
+      if ((billing?.configured && billing.enforce && !isPro) || (!isPro && weeklyUsage.remaining <= 0)) {
         navigate('billing');
         return;
       }
 
+      const effectiveCfg: SessionConfig = isPro
+        ? cfg
+        : { ...cfg, mode: 'SINGLE', length: 'quick' };
+
       const remoteResult = await createRemoteSession({
-        role_title: cfg.role,
-        track: cfg.track,
-        difficulty: cfg.difficulty,
-        length: cfg.length,
-        style: cfg.style,
-        mode: cfg.mode,
-        company_name: cfg.companyName,
-        context: cfg.context,
+        role_title: effectiveCfg.role,
+        track: effectiveCfg.track,
+        difficulty: effectiveCfg.difficulty,
+        length: effectiveCfg.length,
+        style: effectiveCfg.style,
+        mode: effectiveCfg.mode,
+        company_name: effectiveCfg.companyName,
+        context: effectiveCfg.context,
       });
 
       if (!remoteResult.ok && (remoteResult.paymentRequired || remoteResult.authRequired)) {
@@ -195,15 +202,26 @@ export default function App() {
       const questions: QuestionItem[] =
         remote?.questions && Array.isArray(remote.questions) && remote.questions.length
           ? remote.questions
-          : buildLocalQuestions(cfg.role, cfg.track, cfg.length, cfg.style, cfg.mode, cfg.companyName);
+          : buildLocalQuestions(
+              effectiveCfg.role,
+              effectiveCfg.track,
+              effectiveCfg.length,
+              effectiveCfg.style,
+              effectiveCfg.mode,
+              effectiveCfg.companyName
+            );
 
+      if (!isPro) {
+        recordWeeklySessionStart();
+        setWeeklyUsage(getWeeklySessionUsage());
+      }
       if (questions[0]) {
         prefetchTtsAudio(questions[0].text, questions[0].interviewerId);
       }
-      setActiveSession({ id, config: cfg, questions });
+      setActiveSession({ id, config: effectiveCfg, questions });
       navigate('interview');
     },
-    [billing, navigate, refreshBilling]
+    [billing, isPro, navigate, refreshBilling, weeklyUsage.remaining]
   );
 
   const handleFinishSession = useCallback(
@@ -266,7 +284,15 @@ export default function App() {
       <main>
         {route === 'landing' && <Landing onNavigate={navigate} onQuickTrack={handleQuickTrack} />}
         {route === 'setup' && (
-          <Setup initialTrack={initialTrack} onBack={() => navigate('landing')} onStart={handleStartSession} />
+          <Setup
+            initialTrack={initialTrack}
+            isPro={isPro}
+            weeklyUsed={weeklyUsage.used}
+            weeklyLimit={weeklyUsage.limit}
+            onUpgrade={() => navigate('billing')}
+            onBack={() => navigate('landing')}
+            onStart={handleStartSession}
+          />
         )}
         {route === 'interview' &&
           (activeSession ? (
@@ -274,11 +300,21 @@ export default function App() {
               sessionId={activeSession.id}
               config={activeSession.config}
               questions={activeSession.questions}
+              isPro={isPro}
+              onUpgrade={() => navigate('billing')}
               onFinish={handleFinishSession}
               onExit={() => navigate('dashboard')}
             />
           ) : (
-            <Setup initialTrack={initialTrack} onBack={() => navigate('landing')} onStart={handleStartSession} />
+            <Setup
+              initialTrack={initialTrack}
+              isPro={isPro}
+              weeklyUsed={weeklyUsage.used}
+              weeklyLimit={weeklyUsage.limit}
+              onUpgrade={() => navigate('billing')}
+              onBack={() => navigate('landing')}
+              onStart={handleStartSession}
+            />
           ))}
         {route === 'dashboard' && (
           <Dashboard
@@ -298,7 +334,12 @@ export default function App() {
         )}
         {route === 'report' &&
           (activeReport ? (
-            <Report session={activeReport} onBack={() => navigate('dashboard')} />
+            <Report
+              session={activeReport}
+              isPro={isPro}
+              onUpgrade={() => navigate('billing')}
+              onBack={() => navigate('dashboard')}
+            />
           ) : (
             <Dashboard
               sessions={sessions}

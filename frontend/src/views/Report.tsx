@@ -1,13 +1,15 @@
-import { ArrowLeft, Download, Printer } from 'lucide-react';
+import { ArrowLeft, Download, Lock, Printer } from 'lucide-react';
 import { calibratedBandForScore, TRACKS, type SessionRecord } from '../lib/models';
 import { ScoreGauge } from '../components/ScoreGauge';
 
 interface ReportProps {
   session: SessionRecord;
+  isPro: boolean;
+  onUpgrade: () => void;
   onBack: () => void;
 }
 
-export function Report({ session, onBack }: ReportProps) {
+export function Report({ session, isPro, onUpgrade, onBack }: ReportProps) {
   const band = calibratedBandForScore(session.score);
   const valid = session.answers.filter((a) => a && a.score > 0);
   const avgDim = (key: keyof SessionRecord['answers'][number]['dimensions']) => {
@@ -106,42 +108,65 @@ export function Report({ session, onBack }: ReportProps) {
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">{band.summary}</p>
         </div>
 
-        {/* Hairline 5-dimension rubric strip */}
-        <div className="grid grid-cols-2 gap-y-5 border-b border-white/[0.09] py-7 sm:grid-cols-5 sm:divide-x sm:divide-white/[0.08]">
-          {dims.map(([label, val], idx) => (
-            <div key={label} className={idx === 0 ? 'sm:pr-4' : 'sm:px-4'}>
-              <div className="tabular-nums font-serif text-4xl leading-none text-white">{val}</div>
-              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                {label}
-              </div>
+        {/* Hairline 5-dimension rubric strip (Pro) */}
+        {isPro ? (
+          <>
+            <div className="grid grid-cols-2 gap-y-5 border-b border-white/[0.09] py-7 sm:grid-cols-5 sm:divide-x sm:divide-white/[0.08]">
+              {dims.map(([label, val], idx) => (
+                <div key={label} className={idx === 0 ? 'sm:pr-4' : 'sm:px-4'}>
+                  <div className="tabular-nums font-serif text-4xl leading-none text-white">{val}</div>
+                  <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                    {label}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        {deliveries.length > 0 && (
-          <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-b border-white/[0.09] py-5 text-center">
-            <div className="px-2">
-              <div className="tabular-nums font-serif text-3xl leading-none text-white">
-                {avgWpm ?? '—'}
+            {deliveries.length > 0 && (
+              <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-b border-white/[0.09] py-5 text-center">
+                <div className="px-2">
+                  <div className="tabular-nums font-serif text-3xl leading-none text-white">
+                    {avgWpm ?? '—'}
+                  </div>
+                  <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                    Avg Pace{avgPace ? ` · ${avgPace}` : ' (WPM)'}
+                  </div>
+                </div>
+                <div className="px-2">
+                  <div className="tabular-nums font-serif text-3xl leading-none text-white">{totalFillers}</div>
+                  <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                    Total Fillers
+                  </div>
+                </div>
+                <div className="px-2">
+                  <div className="tabular-nums font-serif text-3xl leading-none text-white">
+                    {longestPause != null ? `${longestPause}s` : '—'}
+                  </div>
+                  <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                    Longest Pause
+                  </div>
+                </div>
               </div>
-              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                Avg Pace{avgPace ? ` · ${avgPace}` : ' (WPM)'}
+            )}
+          </>
+        ) : (
+          <div className="flex flex-col gap-3 border-b border-white/[0.09] py-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-signal">
+                <Lock className="h-3 w-3" />
+                5-Axis Rubric &amp; Delivery Analytics (Pro)
               </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Upgrade to unlock Clarity, Relevance, Structure, Evidence, Conciseness, and WPM/filler breakdowns.
+              </p>
             </div>
-            <div className="px-2">
-              <div className="tabular-nums font-serif text-3xl leading-none text-white">{totalFillers}</div>
-              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                Total Fillers
-              </div>
-            </div>
-            <div className="px-2">
-              <div className="tabular-nums font-serif text-3xl leading-none text-white">
-                {longestPause != null ? `${longestPause}s` : '—'}
-              </div>
-              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                Longest Pause
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={onUpgrade}
+              className="no-print inline-flex shrink-0 items-center justify-center rounded-lg bg-signal px-4 py-2 text-xs font-bold text-obsidian hover:opacity-90"
+            >
+              Upgrade to Pro
+            </button>
           </div>
         )}
 

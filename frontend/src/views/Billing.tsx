@@ -16,20 +16,19 @@ interface BillingProps {
 }
 
 const STARTER_FEATURES = [
-  'Two focused scenarios: enterprise sales and investor pitch',
-  '3- or 5-question single or panel rooms',
-  '5-axis STAR rubric, coaching notes, and STAR rewrites',
-  'Delivery analytics from recorded answers',
-  'Session history saved on this device',
+  '2 practice sessions per week',
+  '1-on-1 single interviewer (3-question quick rooms)',
+  'Overall readiness score only (no 5-axis rubric)',
+  'Local session history on this device',
 ];
 
 const PRO_FEATURES = [
-  'Spoken follow-ups asked live by the panel',
-  'Neural TTS voices for every interviewer',
+  'Unlimited sessions & 5-question deep rooms',
+  'Live 3-person panel with spoken follow-ups',
+  'Full 5-axis STAR rubric, coaching & STAR rewrites',
+  'WPM pace, filler-word & pause delivery analytics',
   'PDF and DOCX resume or JD tailoring',
-  'Pace, filler-word, and pause analytics in reports',
   'Neon cloud history synced across devices',
-  'Cancel or switch plans anytime through Stripe',
 ];
 
 export function Billing({ user, billing, onSignIn, onRefresh, onBack }: BillingProps) {
@@ -155,7 +154,7 @@ export function Billing({ user, billing, onSignIn, onRefresh, onBack }: BillingP
             <span className="text-xs text-slate-400">forever</span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            Practice on this device with full scoring and local reports.
+            Try Voxorix on this device with basic 1-on-1 practice.
           </p>
           <ul className="mt-6 flex-1 space-y-3 border-t border-white/[0.08] pt-5">
             {STARTER_FEATURES.map((feature) => (

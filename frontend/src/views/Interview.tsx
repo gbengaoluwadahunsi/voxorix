@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Loader2, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
+import { ArrowRight, Loader2, Lock, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
 import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
 import { analyzeDelivery, type DeliveryMetrics, type WordTiming } from '../lib/delivery';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
@@ -13,11 +13,13 @@ interface InterviewProps {
   sessionId: string;
   config: SessionConfig;
   questions: QuestionItem[];
+  isPro: boolean;
+  onUpgrade: () => void;
   onFinish: (answers: EvaluationResult[], questions: QuestionItem[]) => void;
   onExit: () => void;
 }
 
-export function Interview({ sessionId, config, questions, onFinish, onExit }: InterviewProps) {
+export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFinish, onExit }: InterviewProps) {
   const [roomQuestions, setRoomQuestions] = useState<QuestionItem[]>(questions);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<EvaluationResult[]>([]);
@@ -423,99 +425,124 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               </div>
 
-              {delivery && (
-                <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-y border-white/[0.08] py-3 text-center">
-                  <div>
-                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {delivery.wpm ?? '—'}
-                    </div>
-                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                      Pace{delivery.pace ? ` · ${delivery.pace}` : ' (WPM)'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {delivery.fillerCount}
-                    </div>
-                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                      Fillers
-                    </div>
-                  </div>
-                  <div>
-                    <div className="tabular-nums font-serif text-2xl leading-none text-white">
-                      {displayPause}
-                    </div>
-                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                      {delivery.longestPauseSec != null ? 'Longest Pause' : 'Duration'}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3">
-                {Object.entries(result.dimensions).map(([k, v]) => (
-                  <div key={k} className="grid grid-cols-[84px_1fr_32px] items-center gap-3 text-xs">
-                    <span className="capitalize text-slate-400">{k}</span>
-                    <div className="h-[3px] w-full overflow-hidden bg-white/[0.1]">
-                      <div
-                        className="h-full bg-signal transition-all duration-500"
-                        style={{ width: `${v}%` }}
-                      />
-                    </div>
-                    <span className="tabular-nums text-right font-mono text-white">{v}</span>
-                  </div>
-                ))}
-              </div>
-
-              {showModel && (
-                <div className="space-y-2 border-l-2 border-signal pl-4 text-xs leading-relaxed text-slate-300">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal">
-                    Model STAR rewrite
-                  </div>
-                  <p>{result.improvedAnswer}</p>
-                  {result.coachingBreakdown?.whyItWorks && (
-                    <div className="space-y-1 pt-2 text-[11px] text-slate-400">
-                      <div><strong className="text-white">Include:</strong> {result.coachingBreakdown.whatToInclude}</div>
-                      <div><strong className="text-white">Structure:</strong> {result.coachingBreakdown.howToStructure}</div>
-                      <div><strong className="text-white">Why it works:</strong> {result.coachingBreakdown.whyItWorks}</div>
+              {isPro ? (
+                <>
+                  {delivery && (
+                    <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-y border-white/[0.08] py-3 text-center">
+                      <div>
+                        <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                          {delivery.wpm ?? '—'}
+                        </div>
+                        <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                          Pace{delivery.pace ? ` · ${delivery.pace}` : ' (WPM)'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                          {delivery.fillerCount}
+                        </div>
+                        <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                          Fillers
+                        </div>
+                      </div>
+                      <div>
+                        <div className="tabular-nums font-serif text-2xl leading-none text-white">
+                          {displayPause}
+                        </div>
+                        <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
+                          {delivery.longestPauseSec != null ? 'Longest Pause' : 'Duration'}
+                        </div>
+                      </div>
                     </div>
                   )}
-                </div>
-              )}
 
-              {result.followUpQuestion && (
-                <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="text-xs leading-relaxed text-slate-300">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                      {isFollowUpTurn
-                        ? `${interviewer.name.split(' ')[0]} follow-up: `
-                        : config.mode === 'PANEL'
-                          ? `${challenger.name.split(' ')[0]} chimes in: `
-                          : 'Follow-up: '}
-                    </span>
-                    {result.followUpQuestion}
+                  <div className="space-y-3">
+                    {Object.entries(result.dimensions).map(([k, v]) => (
+                      <div key={k} className="grid grid-cols-[84px_1fr_32px] items-center gap-3 text-xs">
+                        <span className="capitalize text-slate-400">{k}</span>
+                        <div className="h-[3px] w-full overflow-hidden bg-white/[0.1]">
+                          <div
+                            className="h-full bg-signal transition-all duration-500"
+                            style={{ width: `${v}%` }}
+                          />
+                        </div>
+                        <span className="tabular-nums text-right font-mono text-white">{v}</span>
+                      </div>
+                    ))}
                   </div>
-                  {!isFollowUpTurn && (
-                    <button
-                      type="button"
-                      onClick={handleAnswerFollowUp}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-3 py-1.5 text-[11px] font-semibold text-signal transition-colors hover:bg-signal/10"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                      Answer live
-                    </button>
+
+                  {showModel && (
+                    <div className="space-y-2 border-l-2 border-signal pl-4 text-xs leading-relaxed text-slate-300">
+                      <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-signal">
+                        Model STAR rewrite
+                      </div>
+                      <p>{result.improvedAnswer}</p>
+                      {result.coachingBreakdown?.whyItWorks && (
+                        <div className="space-y-1 pt-2 text-[11px] text-slate-400">
+                          <div><strong className="text-white">Include:</strong> {result.coachingBreakdown.whatToInclude}</div>
+                          <div><strong className="text-white">Structure:</strong> {result.coachingBreakdown.howToStructure}</div>
+                          <div><strong className="text-white">Why it works:</strong> {result.coachingBreakdown.whyItWorks}</div>
+                        </div>
+                      )}
+                    </div>
                   )}
+
+                  {result.followUpQuestion && (
+                    <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="text-xs leading-relaxed text-slate-300">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                          {isFollowUpTurn
+                            ? `${interviewer.name.split(' ')[0]} follow-up: `
+                            : config.mode === 'PANEL'
+                              ? `${challenger.name.split(' ')[0]} chimes in: `
+                              : 'Follow-up: '}
+                        </span>
+                        {result.followUpQuestion}
+                      </div>
+                      {!isFollowUpTurn && (
+                        <button
+                          type="button"
+                          onClick={handleAnswerFollowUp}
+                          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-signal/50 px-3 py-1.5 text-[11px] font-semibold text-signal transition-colors hover:bg-signal/10"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          Answer live
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col gap-3 rounded-xl border border-white/[0.1] bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-signal">
+                      <Lock className="h-3 w-3" />
+                      Pro Rubric &amp; Delivery Locked
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Upgrade to unlock the 5-axis STAR breakdown, STAR rewrites, WPM/filler metrics, and live panel follow-ups.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onUpgrade}
+                    className="inline-flex shrink-0 items-center justify-center rounded-lg bg-signal px-3.5 py-2 text-xs font-bold text-obsidian hover:opacity-90"
+                  >
+                    Upgrade to Pro
+                  </button>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-2.5 sm:flex">
-                <button
-                  type="button"
-                  onClick={() => setShowModel((s) => !s)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-surface"
-                >
-                  {showModel ? 'Hide STAR' : 'STAR Rewrite'}
-                </button>
+                {isPro && (
+                  <button
+                    type="button"
+                    onClick={() => setShowModel((s) => !s)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-surface"
+                  >
+                    {showModel ? 'Hide STAR' : 'STAR Rewrite'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setResult(null)}
