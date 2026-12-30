@@ -117,14 +117,14 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
       {/* Header bar */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-signal">
-            Question {index + 1} of {questions.length} · {config.role}
+      <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-signal sm:text-[11px] sm:tracking-[0.14em]">
+            Q{index + 1}/{questions.length} · {config.role}
           </div>
-          <div className="mt-2 h-1.5 w-60 overflow-hidden rounded-full bg-white/[0.08]">
+          <div className="mt-2 h-1.5 w-full max-w-[240px] overflow-hidden rounded-full bg-white/[0.08]">
             <div
               className="h-full rounded-full bg-signal transition-all duration-500"
               style={{ width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%` }}
@@ -149,24 +149,24 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
         {/* Left: Panel Strip (if Panel Mode) + Stage Avatar + Active Question */}
         <div className="space-y-4">
           {config.mode === 'PANEL' && (
-            <div className="glass-panel grid grid-cols-3 gap-2 rounded-2xl p-2.5">
+            <div className="glass-panel grid grid-cols-3 gap-1.5 rounded-2xl p-2 sm:gap-2 sm:p-2.5">
               {INTERVIEWERS.map((p) => {
                 const active = p.id === interviewer.id;
                 return (
                   <div
                     key={p.id}
-                    className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-all ${
+                    className={`flex flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-center transition-all sm:flex-row sm:gap-2.5 sm:px-2.5 sm:text-left ${
                       active ? 'bg-signal/12 ring-1 ring-signal/50' : 'opacity-60'
                     }`}
                   >
                     <img
                       src={p.avatar}
                       alt={p.name}
-                      className="h-8 w-8 rounded-full object-cover object-top"
+                      className="h-8 w-8 shrink-0 rounded-full object-cover object-top"
                     />
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-white">{p.name.split(' ')[0]}</div>
-                      <div className="truncate font-mono text-[9px] uppercase tracking-wider text-slate-400">
+                      <div className="truncate text-[11px] font-bold text-white sm:text-xs">{p.name.split(' ')[0]}</div>
+                      <div className="truncate font-mono text-[8px] uppercase tracking-wider text-slate-400 sm:text-[9px]">
                         {active ? 'Leading' : 'Listening'}
                       </div>
                     </div>
@@ -209,7 +209,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
         </div>
 
         {/* Right: Answer Input OR Evaluation Result */}
-        <div className="glass-panel flex flex-col justify-between rounded-2xl p-6">
+        <div className="glass-panel flex flex-col justify-between rounded-2xl p-4 sm:p-6">
           {!result ? (
             <>
               <div>
@@ -240,11 +240,11 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 </div>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-5 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:items-center sm:gap-3">
                 <button
                   type="button"
                   onClick={toggleMic}
-                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                  className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors sm:flex-1 ${
                     isListening
                       ? 'border-rose-400 bg-rose-500/20 text-rose-200'
                       : 'border-white/[0.12] bg-elevated text-white hover:border-signal/50'
@@ -258,7 +258,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                   type="button"
                   disabled={!transcript.trim() || isEvaluating}
                   onClick={submitAnswer}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-signal px-5 py-3 text-sm font-bold text-obsidian transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-signal px-5 py-3 text-sm font-bold text-obsidian transition-transform hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1"
                 >
                   {isEvaluating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                   {isEvaluating ? 'Scoring...' : 'Evaluate Answer'}
@@ -266,9 +266,9 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
               </div>
             </>
           ) : (
-            <div className="animate-enter space-y-5">
-              <div className="flex items-center gap-5">
-                <ScoreGauge score={result.score} size={112} label="Score" />
+            <div className="animate-enter space-y-4 sm:space-y-5">
+              <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:gap-5 sm:text-left">
+                <ScoreGauge score={result.score} size={104} label="Score" />
                 <div className="min-w-0 flex-1">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-signal/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-signal">
                     Rubric Evaluation · {result.latencyMs}ms
@@ -281,7 +281,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
               {/* 5-Axis Dimensions */}
               <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-obsidian/60 p-4">
                 {Object.entries(result.dimensions).map(([k, v]) => (
-                  <div key={k} className="grid grid-cols-[90px_1fr_34px] items-center gap-3 text-xs">
+                  <div key={k} className="grid grid-cols-[78px_1fr_32px] items-center gap-2.5 text-xs sm:grid-cols-[90px_1fr_34px] sm:gap-3">
                     <span className="capitalize text-slate-400">{k}</span>
                     <div className="h-2 overflow-hidden rounded-full bg-white/[0.08]">
                       <div
@@ -328,19 +328,19 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 {result.followUpQuestion}
               </div>
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
                 <button
                   type="button"
                   onClick={() => setShowModel((s) => !s)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05]"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05] sm:px-4"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-indigoPulse" />
-                  {showModel ? 'Hide STAR Answer' : 'View STAR Answer'}
+                  {showModel ? 'Hide STAR' : 'STAR Answer'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setResult(null)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05]"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.05] sm:px-4"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Retry
@@ -348,7 +348,7 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-signal px-5 py-2.5 text-xs font-bold text-obsidian hover:scale-[1.01]"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-signal px-5 py-2.5 text-xs font-bold text-obsidian hover:scale-[1.01] sm:col-span-1 sm:ml-auto"
                 >
                   {index + 1 >= questions.length ? 'Finish & View Report' : 'Next Question'}
                   <ArrowRight className="h-3.5 w-3.5" />

@@ -22,8 +22,8 @@ export function StageAvatar({ interviewer, isSpeaking, isListening, providerLabe
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-obsidian via-obsidian/40 to-transparent" />
 
-      <div className="relative flex flex-col items-center px-6 py-10">
-        <div className="mb-6 flex w-full items-center justify-between">
+      <div className="relative flex flex-col items-center px-4 py-6 sm:px-6 sm:py-10">
+        <div className="mb-4 flex w-full items-center justify-between gap-2 sm:mb-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-obsidian/70 px-3 py-1 font-mono text-[11px] text-slate-300 backdrop-blur-md">
             <Radio className={`h-3 w-3 ${isListening ? 'text-rose-400' : isSpeaking ? 'text-signal' : 'text-slate-400'}`} />
             {isListening ? 'LISTENING' : isSpeaking ? 'SPEAKING' : 'STANDBY'}
@@ -41,7 +41,7 @@ export function StageAvatar({ interviewer, isSpeaking, isListening, providerLabe
             />
           )}
           <div
-            className="h-44 w-44 overflow-hidden rounded-full border-2 bg-obsidian shadow-2xl sm:h-52 sm:w-52"
+            className="h-32 w-32 overflow-hidden rounded-full border-2 bg-obsidian shadow-2xl sm:h-44 sm:w-44 lg:h-52 lg:w-52"
             style={{ borderColor: isSpeaking ? interviewer.accent : 'rgba(255,255,255,0.16)' }}
           >
             <img

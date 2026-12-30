@@ -15,11 +15,11 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
   const band = calibratedBandForScore(avg);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-8">
         <div>
           <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">Studio Dashboard</div>
-          <h1 className="mt-1.5 text-3xl font-extrabold tracking-tight text-white">Your readiness cockpit</h1>
+          <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Your readiness cockpit</h1>
         </div>
         <button
           type="button"
@@ -32,27 +32,27 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
       </div>
 
       {/* KPI Row */}
-      <div className="grid gap-4 md:grid-cols-[auto_1fr_1fr_1fr]">
-        <div className="glass-panel flex items-center justify-center rounded-2xl p-6">
-          <ScoreGauge score={avg} size={120} label="Avg Score" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-[auto_1fr_1fr_1fr]">
+        <div className="glass-panel col-span-2 flex items-center justify-center rounded-2xl p-5 sm:p-6 lg:col-span-1">
+          <ScoreGauge score={avg} size={116} label="Avg Score" />
         </div>
-        <div className="glass-panel rounded-2xl p-6">
-          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
+        <div className="glass-panel rounded-2xl p-4 sm:p-6">
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 sm:text-[11px]">
             <BarChart3 className="h-4 w-4 text-signal" />
             Completed
           </div>
-          <div className="tabular-nums mt-4 text-4xl font-extrabold text-white">{sessions.length}</div>
+          <div className="tabular-nums mt-3 text-3xl font-extrabold text-white sm:mt-4 sm:text-4xl">{sessions.length}</div>
           <div className="mt-1 text-xs text-slate-400">Recorded mock loops</div>
         </div>
-        <div className="glass-panel rounded-2xl p-6">
-          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
+        <div className="glass-panel rounded-2xl p-4 sm:p-6">
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 sm:text-[11px]">
             <TrendingUp className="h-4 w-4 text-indigoPulse" />
             Personal Best
           </div>
-          <div className="tabular-nums mt-4 text-4xl font-extrabold text-white">{best || '—'}</div>
+          <div className="tabular-nums mt-3 text-3xl font-extrabold text-white sm:mt-4 sm:text-4xl">{best || '—'}</div>
           <div className="mt-1 text-xs text-slate-400">Peak 5-axis rubric score</div>
         </div>
-        <div className="glass-panel rounded-2xl p-6">
+        <div className="glass-panel col-span-2 rounded-2xl p-4 sm:p-6 lg:col-span-1">
           <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-400">
             <Clock className="h-4 w-4 text-sky-400" />
             Calibration Band

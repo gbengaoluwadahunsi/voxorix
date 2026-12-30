@@ -215,7 +215,7 @@ export default function App() {
         {route === 'architecture' && <Architecture health={health} />}
       </main>
 
-      <footer className="no-print border-t border-white/[0.06] py-8 text-center font-mono text-[11px] text-slate-500">
+      <footer className="no-print border-t border-white/[0.06] px-4 pb-24 pt-8 text-center font-mono text-[11px] text-slate-500 md:pb-8">
         Voxorix · Real-Time AI Interview &amp; Communication Studio · voxorix.ai
       </footer>
     </div>

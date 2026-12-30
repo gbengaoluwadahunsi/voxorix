@@ -34,7 +34,7 @@ export function Report({ session, onBack }: ReportProps) {
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
       <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -64,18 +64,18 @@ export function Report({ session, onBack }: ReportProps) {
         </div>
       </div>
 
-      <div className="glass-panel rounded-3xl p-8">
-        <div className="flex flex-wrap items-center justify-between gap-6 border-b border-white/[0.08] pb-8">
+      <div className="glass-panel rounded-3xl p-5 sm:p-8">
+        <div className="flex flex-col items-start justify-between gap-5 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-center sm:gap-6 sm:pb-8">
           <div>
             <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">
               Voxorix Performance Report
             </div>
-            <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">{session.role}</h1>
-            <p className="mt-1 text-sm text-slate-400">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{session.role}</h1>
+            <p className="mt-1 text-xs text-slate-400 sm:text-sm">
               {TRACKS.find((t) => t.id === session.track)?.title || session.track} · {session.date} · {session.answered}/{session.total} answered
             </p>
           </div>
-          <ScoreGauge score={session.score} size={136} label="Overall" />
+          <ScoreGauge score={session.score} size={120} label="Overall" />
         </div>
 
         <div
@@ -95,7 +95,7 @@ export function Report({ session, onBack }: ReportProps) {
           <h2 className="mb-4 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
             5-Dimension Rubric Breakdown
           </h2>
-          <div className="grid gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {dims.map(([label, val]) => (
               <div key={label} className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4 text-center">
                 <div className="tabular-nums text-2xl font-extrabold text-white">{val}</div>

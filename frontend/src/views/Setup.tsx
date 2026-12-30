@@ -53,11 +53,11 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
       <button
         type="button"
         onClick={onBack}
-        className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-white"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-white sm:mb-6"
       >
         <ArrowLeft className="h-4 w-4" />
         Back
@@ -65,7 +65,7 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
 
       <div className="animate-enter">
         <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">Session Configuration</div>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">Configure your interview room</h1>
+        <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Configure your interview room</h1>
         <p className="mt-2 text-sm text-slate-400">
           Tailor your track, target role, and interviewer style for a realistic practice loop.
         </p>
@@ -75,7 +75,7 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
           <label className="mb-3 block font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
             1. Select Track
           </label>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {TRACKS.map((t) => {
               const selected = cfg.track === t.id;
               return (
@@ -103,7 +103,7 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
         </div>
 
         {/* Role & Context */}
-        <div className="glass-panel mt-6 grid gap-5 rounded-2xl p-6 sm:grid-cols-2">
+        <div className="glass-panel mt-6 grid gap-4 rounded-2xl p-4 sm:grid-cols-2 sm:gap-5 sm:p-6">
           <div>
             <label htmlFor="vk-role" className="mb-2 block font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
               Target Role
@@ -246,7 +246,7 @@ export function Setup({ initialTrack = 'technical', onBack, onStart }: SetupProp
           <button
             type="button"
             onClick={() => onStart(cfg)}
-            className="inline-flex items-center gap-2 rounded-xl bg-signal px-6 py-3 text-sm font-bold text-obsidian transition-transform hover:scale-[1.02] active:scale-[0.98]"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-signal px-6 py-3 text-sm font-bold text-obsidian transition-transform hover:scale-[1.02] active:scale-[0.98] sm:w-auto"
           >
             Enter Interview Room
             <ArrowRight className="h-4 w-4" />

@@ -14,21 +14,21 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
       <div className="pointer-events-none absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-signal/[0.08] blur-[120px]" />
 
       {/* Hero */}
-      <section className="relative mx-auto max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pt-24">
+      <section className="relative mx-auto max-w-6xl px-4 pb-12 pt-10 sm:px-6 sm:pb-20 sm:pt-20 lg:pt-24">
         <div className="animate-enter mx-auto max-w-3xl text-center">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-signal/25 bg-signal/[0.08] px-3.5 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-signal">
-            <Sparkles className="h-3.5 w-3.5" />
-            Real-Time AI Interview &amp; Executive Coaching
+          <div className="mb-5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-signal/25 bg-signal/[0.08] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-signal sm:mb-6 sm:gap-2 sm:px-3.5 sm:text-[11px] sm:tracking-[0.14em]">
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Real-Time AI Interview &amp; Executive Coaching</span>
           </div>
 
-          <h1 className="text-4xl font-extrabold leading-[1.06] tracking-tight text-white sm:text-6xl">
+          <h1 className="text-3xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">
             Practice high-stakes conversations at{' '}
             <span className="bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 bg-clip-text text-transparent dark:from-signal dark:via-emerald-300 dark:to-indigoPulse">
               real-world speed.
             </span>
           </h1>
 
-          <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-slate-400 sm:text-lg">
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-slate-400 sm:mt-6 sm:text-base lg:text-lg">
             Built for institutions, revenue teams, and high-stakes candidates—Voxorix delivers live 3-person
             panel simulations, calibrated pass/fail readiness scoring, and niche vertical drills beyond generic chat.
           </p>
@@ -55,17 +55,17 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
         </div>
 
         {/* Metrics Strip */}
-        <div className="animate-enter mt-16 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="animate-enter mt-10 grid grid-cols-2 gap-3 sm:mt-16 lg:grid-cols-4">
           {[
             { label: 'Panel Turnaround', value: '<400ms', sub: 'Live 3-persona handoffs & probes' },
             { label: 'Calibrated Rubric', value: '5-Axis', sub: 'Mapped to real pass/fail bars' },
             { label: 'B2B & Verticals', value: '6 Tracks', sub: 'Sales, Boards, Pitch, Cohorts' },
             { label: 'Deployment', value: 'Teams & Pro', sub: 'Individual & institutional cohorts' },
           ].map((m) => (
-            <div key={m.label} className="glass-panel rounded-2xl p-5">
-              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">{m.label}</div>
-              <div className="tabular-nums mt-2 text-2xl font-extrabold tracking-tight text-white">{m.value}</div>
-              <div className="mt-1 text-xs text-slate-500">{m.sub}</div>
+            <div key={m.label} className="glass-panel rounded-2xl p-4 sm:p-5">
+              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">{m.label}</div>
+              <div className="tabular-nums mt-1.5 text-xl font-extrabold tracking-tight text-white sm:mt-2 sm:text-2xl">{m.value}</div>
+              <div className="mt-1 text-[11px] leading-snug text-slate-500 sm:text-xs">{m.sub}</div>
             </div>
           ))}
         </div>
@@ -146,8 +146,8 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
       </section>
 
       {/* Value props */}
-      <section className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6">
-        <div className="glass-panel rounded-3xl p-8 sm:p-10">
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-4 sm:px-6 sm:pb-24 sm:pt-6">
+        <div className="glass-panel rounded-3xl p-5 sm:p-8 lg:p-10">
           <div className="grid gap-8 lg:grid-cols-3">
             <div>
               <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-signal/10 text-signal">
