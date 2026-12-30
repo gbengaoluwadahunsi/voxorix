@@ -468,7 +468,11 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
                 <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="text-xs leading-relaxed text-slate-300">
                     <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
-                      {config.mode === 'PANEL' ? `${challenger.name.split(' ')[0]} chimes in: ` : 'Follow-up: '}
+                      {isFollowUpTurn
+                        ? `${interviewer.name.split(' ')[0]} follow-up: `
+                        : config.mode === 'PANEL'
+                          ? `${challenger.name.split(' ')[0]} chimes in: `
+                          : 'Follow-up: '}
                     </span>
                     {result.followUpQuestion}
                   </div>

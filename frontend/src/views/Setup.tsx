@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, Mic2, Upload, Users } from 'lucide-react';
+import { extractContextFile } from '../lib/api';
 import { INTERVIEWERS, ROLES, TRACKS } from '../lib/models';
 
 export interface SessionConfig {
@@ -53,13 +54,28 @@ export function Setup({ initialTrack = 'sales_enablement', onBack, onStart }: Se
 
   const handleContextFile = async (file?: File) => {
     if (!file) return;
-    const ext = file.name.toLowerCase();
-    if (ext.endsWith('.pdf') || ext.endsWith('.docx')) {
-      setUploadNote(`${file.name} selected — paste the key highlights below for sharpest custom questions.`);
-      return;
-    }
+    setUploadNote('Reading file...');
+    const lower = file.name.toLowerCase();
+    const isBinaryDoc = lower.endsWith('.pdf') || lower.endsWith('.docx');
     try {
-      const text = (await file.text()).slice(0, 3500);
+      if (isBinaryDoc) {
+        const extracted = await extractContextFile(file);
+        if (!extracted.ok || !extracted.text) {
+          setUploadNote(extracted.error || 'Could not read that file. Paste the key text below.');
+          return;
+        }
+        update('context', extracted.text);
+        const words = extracted.text.trim().split(/\s+/).length;
+        setUploadNote(
+          `Loaded ${file.name} (${words} words${extracted.truncated ? ', trimmed to 6,000 characters' : ''})`
+        );
+        return;
+      }
+      const text = (await file.text()).slice(0, 6000);
+      if (!text.trim()) {
+        setUploadNote('That file is empty — paste the key text below.');
+        return;
+      }
       update('context', text);
       setUploadNote(`Loaded ${file.name} (${text.trim().split(/\s+/).length} words)`);
     } catch {

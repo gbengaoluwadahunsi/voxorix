@@ -23,6 +23,22 @@ export function Report({ session, onBack }: ReportProps) {
     ['Conciseness', avgDim('conciseness')],
   ] as const;
 
+  const deliveries = valid
+    .map((a) => a.delivery)
+    .filter((d): d is NonNullable<typeof d> => Boolean(d));
+  const wpmSamples = deliveries
+    .map((d) => d.wpm)
+    .filter((w): w is number => typeof w === 'number');
+  const avgWpm = wpmSamples.length
+    ? Math.round(wpmSamples.reduce((sum, w) => sum + w, 0) / wpmSamples.length)
+    : null;
+  const avgPace = avgWpm == null ? null : avgWpm < 110 ? 'Slow' : avgWpm > 165 ? 'Fast' : 'On pace';
+  const totalFillers = deliveries.reduce((sum, d) => sum + d.fillerCount, 0);
+  const pauseSamples = deliveries
+    .map((d) => d.longestPauseSec)
+    .filter((p): p is number => typeof p === 'number');
+  const longestPause = pauseSamples.length ? Math.max(...pauseSamples) : null;
+
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -102,6 +118,33 @@ export function Report({ session, onBack }: ReportProps) {
           ))}
         </div>
 
+        {deliveries.length > 0 && (
+          <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-b border-white/[0.09] py-5 text-center">
+            <div className="px-2">
+              <div className="tabular-nums font-serif text-3xl leading-none text-white">
+                {avgWpm ?? '—'}
+              </div>
+              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                Avg Pace{avgPace ? ` · ${avgPace}` : ' (WPM)'}
+              </div>
+            </div>
+            <div className="px-2">
+              <div className="tabular-nums font-serif text-3xl leading-none text-white">{totalFillers}</div>
+              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                Total Fillers
+              </div>
+            </div>
+            <div className="px-2">
+              <div className="tabular-nums font-serif text-3xl leading-none text-white">
+                {longestPause != null ? `${longestPause}s` : '—'}
+              </div>
+              <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-slate-400">
+                Longest Pause
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Question-by-question ledger */}
         <div className="mt-8">
           <h2 className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
@@ -113,9 +156,16 @@ export function Report({ session, onBack }: ReportProps) {
               return (
                 <div key={q.id} className="py-6">
                   <div className="flex items-start justify-between gap-4">
-                    <h3 className="font-serif text-xl leading-snug text-white">
-                      {idx + 1}. {q.text}
-                    </h3>
+                    <div className="min-w-0">
+                      {q.isFollowUp && (
+                        <span className="mb-1.5 inline-block font-mono text-[9px] uppercase tracking-[0.14em] text-signal">
+                          Live follow-up
+                        </span>
+                      )}
+                      <h3 className="font-serif text-xl leading-snug text-white">
+                        {idx + 1}. {q.text}
+                      </h3>
+                    </div>
                     <span className="tabular-nums shrink-0 font-serif text-2xl text-white">
                       {ans?.score ?? 0}
                     </span>
@@ -130,6 +180,27 @@ export function Report({ session, onBack }: ReportProps) {
                         <strong className="text-white">Coaching note: </strong>
                         {ans.feedback}
                       </p>
+                      {ans.delivery && (
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                          <span>
+                            Pace: {ans.delivery.wpm != null ? `${ans.delivery.wpm} WPM` : '—'}
+                            {ans.delivery.pace ? ` · ${ans.delivery.pace}` : ''}
+                          </span>
+                          <span>
+                            Fillers: {ans.delivery.fillerCount}
+                            {ans.delivery.fillerBreakdown.length > 0
+                              ? ` (${ans.delivery.fillerBreakdown.map((f) => `${f.word} ×${f.count}`).join(', ')})`
+                              : ''}
+                          </span>
+                          <span>
+                            Longest pause:{' '}
+                            {ans.delivery.longestPauseSec != null ? `${ans.delivery.longestPauseSec}s` : '—'}
+                          </span>
+                          <span>
+                            Pauses: {ans.delivery.pauseCount ?? '—'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

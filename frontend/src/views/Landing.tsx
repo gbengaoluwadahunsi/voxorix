@@ -11,8 +11,8 @@ interface LandingProps {
 
 const PREVIEW_PROMPTS: Record<string, { track: string; prompt: string; scores: [string, number][] }> = {
   maya: {
-    track: 'Cohort Readiness',
-    prompt: '“Walk me through a time you received sharp feedback and changed how your team executed afterward.”',
+    track: 'Enterprise Sales Drills',
+    prompt: '“Your champion says: ‘We already have an internal tool and no budget.’ Walk me through your next 30 seconds.”',
     scores: [
       ['Clarity', 88],
       ['Structure', 84],
@@ -20,8 +20,8 @@ const PREVIEW_PROMPTS: Record<string, { track: string; prompt: string; scores: [
     ],
   },
   jonas: {
-    track: 'Technical & Systems Panel',
-    prompt: '“You shipped under latency spikes—what tradeoff did you reject, and how does it behave at 10× load?”',
+    track: 'Enterprise Sales Drills',
+    prompt: '“A stalled enterprise deal goes dark two weeks before quarter-end. What exact lever do you pull?”',
     scores: [
       ['Relevance', 91],
       ['Evidence', 86],
@@ -39,13 +39,30 @@ const PREVIEW_PROMPTS: Record<string, { track: string; prompt: string; scores: [
   },
 };
 
+const PRESSURE_TESTS = [
+  {
+    badge: 'DISCOVERY',
+    title: 'No-budget objection',
+    desc: 'Turn “we already have a tool” into a quantified cost-of-inaction conversation.',
+  },
+  {
+    badge: 'PROCUREMENT',
+    title: 'Security & discount pushback',
+    desc: 'Hold value and price under procurement pressure without stalling the deal.',
+  },
+  {
+    badge: 'PIPELINE',
+    title: 'Champion goes dark',
+    desc: 'Re-thread a stalled deal before quarter-end with a specific next lever.',
+  },
+];
+
 export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
   const [activeId, setActiveId] = useState<'maya' | 'jonas' | 'amina'>('jonas');
   const activePersona = INTERVIEWERS.find((p) => p.id === activeId) || INTERVIEWERS[1];
   const preview = PREVIEW_PROMPTS[activeId];
 
-  const featuredTracks = TRACKS.slice(0, 2);
-  const verticalTracks = TRACKS.slice(2);
+  const featuredTracks = TRACKS;
 
   return (
     <div className="relative overflow-hidden">
@@ -55,11 +72,11 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
           {/* Left: Editorial Copy */}
           <div className="animate-enter">
             <div className="inline-flex items-center gap-2 border-l-2 border-signal pl-3 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
-              Voxorix · Live 3-Person AI Panel
+              Voxorix · Live 3-Person Panel for Revenue &amp; Fundraising
             </div>
 
             <h1 className="mt-5 text-[2.45rem] font-extrabold leading-[1.03] tracking-[-0.03em] text-white sm:text-6xl lg:text-[4.15rem]">
-              High-stakes rooms,{' '}
+              High-stakes sales and pitch rooms,{' '}
               <span className="font-serif text-[1.12em] font-normal italic tracking-[-0.01em] text-signal">
                 rehearsed
               </span>{' '}
@@ -67,8 +84,9 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
             </h1>
 
             <p className="mt-5 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base lg:text-[17px]">
-              Face a coordinated 3-persona panel that probes tradeoffs, challenges weak claims, and benchmarks
-              your answers against calibrated pass/fail bars—built for revenue teams, cohorts, founders, and boards.
+              Face a coordinated 3-persona panel built for enterprise sellers and founders. It pressure-tests
+              objections, challenges weak claims, and asks follow-ups aloud—benchmarking every answer against
+              calibrated pass/fail bars.
             </p>
 
             <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -94,15 +112,15 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/[0.08] pt-5 font-mono text-[11px] text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-signal" />
+                Spoken Follow-Up Pressure
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-signal" />
                 5-Axis Calibrated Rubric
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-signal" />
-                Single &amp; 3-Person Panel
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 text-signal" />
-                Exportable PDF &amp; JSON
+                Pace, Filler &amp; Pause Analytics
               </span>
             </div>
           </div>
@@ -197,9 +215,9 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mb-8 flex flex-col justify-between gap-3 sm:mb-10 sm:flex-row sm:items-end">
             <div>
-              <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">Specialized Scenarios</div>
+              <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-signal">Two Focused Rooms</div>
               <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
-                Built where generic chat falls flat.
+                Built for the rooms where revenue is won or lost.
               </h2>
             </div>
             <button
@@ -207,12 +225,11 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
               onClick={() => onNavigate('setup')}
               className="inline-flex items-center gap-1 text-sm font-semibold text-white hover:text-signal"
             >
-              Configure custom room
+              Configure your room
               <ArrowUpRight className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Top 2 wide featured cards */}
           <div className="grid gap-4 md:grid-cols-2">
             {featuredTracks.map((t) => (
               <button
@@ -242,24 +259,18 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
             ))}
           </div>
 
-          {/* Lower 4 compact hairline cards */}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {verticalTracks.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onQuickTrack(t.id)}
-                className="studio-surface panel-lift group rounded-2xl p-5 text-left"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider" style={{ color: t.accent }}>
-                    {t.badge}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
-                </div>
-                <h3 className="mt-4 text-base font-bold text-white">{t.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{t.desc}</p>
-              </button>
+          <div className="mt-10 mb-4 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-400">
+            What the panel pressure-tests
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {PRESSURE_TESTS.map((item) => (
+              <div key={item.badge} className="studio-surface rounded-2xl p-5">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-signal">
+                  {item.badge}
+                </span>
+                <h3 className="mt-4 text-base font-bold text-white">{item.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{item.desc}</p>
+              </div>
             ))}
           </div>
         </div>
@@ -276,15 +287,15 @@ export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-slate-400">
                 Every session grades Clarity, Relevance, Structure, Evidence, and Conciseness against calibrated
-                readiness thresholds—complete with tailored STAR rewrites and follow-up probes.
+                readiness thresholds—plus speaking pace, filler words, pause pressure, spoken follow-ups, and STAR rewrites.
               </p>
 
               <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-5 text-xs">
                 <div className="flex items-start gap-2.5">
                   <Users className="mt-0.5 h-4 w-4 shrink-0 text-signal" />
                   <div>
-                    <div className="font-bold text-white">Teams &amp; Cohorts</div>
-                    <div className="text-slate-400">Repeatable annual readiness loops.</div>
+                    <div className="font-bold text-white">Revenue Teams</div>
+                    <div className="text-slate-400">Weekly deal and pitch rehearsal loops.</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">

@@ -247,6 +247,48 @@ export function prefetchTtsAudio(text: string, interviewerId: string): void {
   void fetchTtsAudio(text, interviewerId);
 }
 
+export interface ContextExtraction {
+  ok: boolean;
+  filename?: string;
+  text?: string;
+  chars?: number;
+  truncated?: boolean;
+  error?: string;
+}
+
+export async function extractContextFile(file: File): Promise<ContextExtraction> {
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(apiUrl('/api/v1/extract-context'), {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      return { ok: false, error: await readError(res, 'Could not read that file. Paste the key text instead.') };
+    }
+    const data = (await res.json()) as {
+      filename?: string;
+      text?: string;
+      chars?: number;
+      truncated?: boolean;
+    };
+    if (!data.text || !data.text.trim()) {
+      return { ok: false, error: 'No readable text found in that file. Paste the key text instead.' };
+    }
+    return {
+      ok: true,
+      filename: data.filename,
+      text: data.text,
+      chars: data.chars ?? data.text.length,
+      truncated: Boolean(data.truncated),
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach the upload service. Paste the key text instead.' };
+  }
+}
+
 export interface TranscribeResult {
   text: string;
   provider: string;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -10,6 +11,7 @@ from typing import Any
 
 import httpx
 
+logger = logging.getLogger("voxorix.nim")
 
 DEFAULT_NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_NIM_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -44,6 +46,7 @@ class NvidiaNimClient:
         role_title: str,
         track: str,
         company_name: str = "",
+        context: str = "",
     ) -> dict[str, Any] | None:
         if not self.is_configured:
             return None
@@ -52,6 +55,8 @@ class NvidiaNimClient:
             "You are Voxorix's real-time executive interview evaluator. "
             "Score the candidate answer rigorously using a 5-dimension STAR rubric "
             "(clarity, relevance, structure, evidence, conciseness from 0 to 100). "
+            "Make follow_up_question one concise, spoken, answer-specific challenge that quotes or "
+            "presses the candidate's weakest claim so the panel can ask it aloud immediately. "
             "Return ONLY valid JSON matching this schema: "
             '{"clarity":int,"relevance":int,"structure":int,"evidence":int,"conciseness":int,'
             '"overall":int,"feedback":str,"improved_answer":str,'
@@ -60,6 +65,7 @@ class NvidiaNimClient:
         )
         user_prompt = (
             f"Track: {track}\nRole: {role_title}\nCompany: {company_name or 'N/A'}\n"
+            f"Briefing context:\n{context.strip()[:1500] or 'N/A'}\n"
             f"Question: {question}\nCandidate transcript: {transcript}\n"
         )
 
@@ -85,13 +91,13 @@ class NvidiaNimClient:
                     },
                 )
             if resp.status_code != 200:
-                print(f"[nvidia_nim] HTTP {resp.status_code}: {resp.text[:300]}")
+                logger.warning("NIM evaluate HTTP %s: %s", resp.status_code, resp.text[:300])
                 return None
 
             payload = resp.json()
             raw_content = (payload["choices"][0]["message"].get("content") or "").strip()
             if not raw_content:
-                print("[nvidia_nim] empty content in response")
+                logger.warning("NIM evaluate empty content")
                 return None
             if raw_content.startswith("```"):
                 raw_content = raw_content.strip("`").removeprefix("json").strip()
@@ -107,8 +113,8 @@ class NvidiaNimClient:
                 "latency_ms": round((time.perf_counter() - started) * 1000, 1),
             }
             return parsed
-        except Exception as exc:
-            print(f"[nvidia_nim] exception: {exc}")
+        except Exception:
+            logger.exception("NIM evaluate failed")
             return None
 
     async def generate_questions(
@@ -171,6 +177,6 @@ class NvidiaNimClient:
                 if len(cleaned) >= 1:
                     return cleaned[:count]
             return None
-        except Exception as exc:
-            print(f"[nvidia_nim] generate_questions failed: {exc}")
+        except Exception:
+            logger.exception("NIM generate_questions failed")
             return None

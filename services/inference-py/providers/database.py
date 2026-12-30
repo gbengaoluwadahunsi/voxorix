@@ -1,14 +1,14 @@
-"""Neon Postgres persistence layer for Voxorix sessions & evaluations.
-
-Automatically activates when DATABASE_URL is configured (e.g. Neon free tier).
-Falls back cleanly to in-memory storage when DATABASE_URL is unset.
-"""
+"""Neon Postgres persistence layer for Voxorix accounts, sessions & evaluations."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+logger = logging.getLogger("voxorix.db")
 
 
 class NeonDatabase:
@@ -27,11 +27,13 @@ class NeonDatabase:
             "provider": "neon_postgres" if self.is_configured else "in_memory_fallback",
             "configured": self.is_configured,
             "initialized": self._ready,
+            "auth": self.is_configured,
         }
 
     def _connect(self) -> Any:
         import psycopg
-        return psycopg.connect(self.database_url, autocommit=True)
+
+        return psycopg.connect(self.database_url, autocommit=True, connect_timeout=5)
 
     def init_schema(self) -> bool:
         if not self.is_configured:
@@ -39,6 +41,33 @@ class NeonDatabase:
         try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS voxorix_users (
+                            id BIGSERIAL PRIMARY KEY,
+                            email TEXT UNIQUE NOT NULL,
+                            name TEXT DEFAULT '',
+                            password_hash TEXT NOT NULL,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS voxorix_auth_tokens (
+                            token_hash TEXT PRIMARY KEY,
+                            user_id BIGINT NOT NULL REFERENCES voxorix_users(id) ON DELETE CASCADE,
+                            expires_at TIMESTAMPTZ NOT NULL,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        );
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_voxorix_auth_tokens_user
+                            ON voxorix_auth_tokens(user_id);
+                        """
+                    )
                     cur.execute(
                         """
                         CREATE TABLE IF NOT EXISTS voxorix_sessions (
@@ -52,6 +81,18 @@ class NeonDatabase:
                             questions_json JSONB NOT NULL,
                             created_at TIMESTAMPTZ DEFAULT NOW()
                         );
+                        """
+                    )
+                    cur.execute(
+                        """
+                        ALTER TABLE voxorix_sessions
+                            ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES voxorix_users(id) ON DELETE SET NULL;
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE INDEX IF NOT EXISTS idx_voxorix_sessions_user
+                            ON voxorix_sessions(user_id, created_at DESC);
                         """
                     )
                     cur.execute(
@@ -75,13 +116,129 @@ class NeonDatabase:
                         );
                         """
                     )
+                    cur.execute(
+                        """
+                        ALTER TABLE voxorix_evaluations
+                            ADD COLUMN IF NOT EXISTS delivery_json JSONB;
+                        """
+                    )
             self._ready = True
             return True
-        except Exception as exc:
-            print(f"[neon_db] schema init failed: {exc}")
+        except Exception:
+            logger.exception("schema init failed")
             return False
 
-    def save_session(self, session: dict[str, Any]) -> bool:
+    def create_user(self, email: str, name: str, password_hash: str) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO voxorix_users (email, name, password_hash)
+                        VALUES (%s, %s, %s)
+                        ON CONFLICT (email) DO NOTHING
+                        RETURNING id, email, name, created_at;
+                        """,
+                        (email, name, password_hash),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return {"id": row[0], "email": row[1], "name": row[2], "created_at": row[3].isoformat() if row[3] else None}
+        except Exception:
+            logger.exception("create_user failed")
+            return None
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT id, email, name, password_hash, created_at FROM voxorix_users WHERE email = %s;",
+                        (email,),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return {
+                "id": row[0],
+                "email": row[1],
+                "name": row[2],
+                "password_hash": row[3],
+                "created_at": row[4].isoformat() if row[4] else None,
+            }
+        except Exception:
+            logger.exception("get_user_by_email failed")
+            return None
+
+    def create_auth_token(self, user_id: int, token_hash: str, expires_days: int = 30) -> bool:
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        expires_at = datetime.now(timezone.utc) + timedelta(days=expires_days)
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM voxorix_auth_tokens WHERE user_id = %s AND expires_at < NOW();",
+                        (user_id,),
+                    )
+                    cur.execute(
+                        "INSERT INTO voxorix_auth_tokens (token_hash, user_id, expires_at) VALUES (%s, %s, %s);",
+                        (token_hash, user_id, expires_at),
+                    )
+            return True
+        except Exception:
+            logger.exception("create_auth_token failed")
+            return False
+
+    def get_user_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT u.id, u.email, u.name, u.created_at
+                        FROM voxorix_auth_tokens t
+                        JOIN voxorix_users u ON u.id = t.user_id
+                        WHERE t.token_hash = %s AND t.expires_at > NOW();
+                        """,
+                        (token_hash,),
+                    )
+                    row = cur.fetchone()
+            if not row:
+                return None
+            return {"id": row[0], "email": row[1], "name": row[2], "created_at": row[3].isoformat() if row[3] else None}
+        except Exception:
+            logger.exception("get_user_by_token_hash failed")
+            return None
+
+    def delete_auth_token(self, token_hash: str) -> bool:
+        if not self.is_configured:
+            return False
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM voxorix_auth_tokens WHERE token_hash = %s;", (token_hash,))
+            return True
+        except Exception:
+            logger.exception("delete_auth_token failed")
+            return False
+
+    def save_session(self, session: dict[str, Any], user_id: int | None = None) -> bool:
         if not self.is_configured:
             return False
         if not self._ready:
@@ -92,8 +249,8 @@ class NeonDatabase:
                     cur.execute(
                         """
                         INSERT INTO voxorix_sessions
-                            (session_id, role_title, track, difficulty, mode, style, company_name, questions_json)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                            (session_id, role_title, track, difficulty, mode, style, company_name, questions_json, user_id)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
                         ON CONFLICT (session_id) DO NOTHING;
                         """,
                         (
@@ -105,11 +262,12 @@ class NeonDatabase:
                             session.get("style", "Balanced"),
                             session.get("company_name", ""),
                             json.dumps(session.get("questions", [])),
+                            user_id,
                         ),
                     )
             return True
-        except Exception as exc:
-            print(f"[neon_db] save_session failed: {exc}")
+        except Exception:
+            logger.exception("save_session failed")
             return False
 
     def save_evaluation(self, record: dict[str, Any]) -> bool:
@@ -126,8 +284,8 @@ class NeonDatabase:
                         INSERT INTO voxorix_evaluations
                             (session_id, question_id, question_text, transcript, score,
                              dimensions_json, feedback, improved_answer, coaching_message,
-                             follow_up_question, provider, model, latency_ms)
-                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s);
+                             follow_up_question, provider, model, latency_ms, delivery_json)
+                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s::jsonb);
                         """,
                         (
                             record.get("session_id", ""),
@@ -143,12 +301,47 @@ class NeonDatabase:
                             meta.get("provider", ""),
                             meta.get("model", ""),
                             float(meta.get("latency_ms", 0.0)),
+                            json.dumps(record.get("delivery")) if record.get("delivery") else None,
                         ),
                     )
             return True
-        except Exception as exc:
-            print(f"[neon_db] save_evaluation failed: {exc}")
+        except Exception:
+            logger.exception("save_evaluation failed")
             return False
+
+    def _session_summary_rows(self, where_sql: str, params: tuple[Any, ...], limit: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT s.session_id, s.role_title, s.track, s.company_name,
+                           s.created_at,
+                           COUNT(e.id) AS answered,
+                           COALESCE(ROUND(AVG(e.score)), 0) AS avg_score,
+                           GREATEST(COALESCE(jsonb_array_length(s.questions_json), 0)::bigint, COUNT(e.id)) AS total
+                    FROM voxorix_sessions s
+                    LEFT JOIN voxorix_evaluations e ON e.session_id = s.session_id
+                    {where_sql}
+                    GROUP BY s.session_id
+                    ORDER BY s.created_at DESC
+                    LIMIT %s;
+                    """,
+                    (*params, limit),
+                )
+                rows = cur.fetchall()
+        return [
+            {
+                "session_id": r[0],
+                "role_title": r[1],
+                "track": r[2],
+                "company_name": r[3],
+                "created_at": r[4].isoformat() if r[4] else None,
+                "answered": int(r[5]),
+                "avg_score": int(r[6]),
+                "total": int(r[7]),
+            }
+            for r in rows
+        ]
 
     def list_recent_sessions(self, limit: int = 20) -> list[dict[str, Any]]:
         if not self.is_configured:
@@ -156,35 +349,83 @@ class NeonDatabase:
         if not self._ready:
             self.init_schema()
         try:
+            return self._session_summary_rows("", (), limit)
+        except Exception:
+            logger.exception("list_recent_sessions failed")
+            return []
+
+    def list_user_sessions(self, user_id: int, limit: int = 25) -> list[dict[str, Any]]:
+        if not self.is_configured:
+            return []
+        if not self._ready:
+            self.init_schema()
+        try:
+            return self._session_summary_rows("WHERE s.user_id = %s", (user_id,), limit)
+        except Exception:
+            logger.exception("list_user_sessions failed")
+            return []
+
+    def get_session_detail(self, session_id: str, user_id: int) -> dict[str, Any] | None:
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        SELECT s.session_id, s.role_title, s.track, s.company_name,
-                               s.created_at,
-                               COUNT(e.id) AS answered,
-                               COALESCE(ROUND(AVG(e.score)), 0) AS avg_score
-                        FROM voxorix_sessions s
-                        LEFT JOIN voxorix_evaluations e ON e.session_id = s.session_id
-                        GROUP BY s.session_id
-                        ORDER BY s.created_at DESC
-                        LIMIT %s;
+                        SELECT session_id, role_title, track, difficulty, mode, style, company_name,
+                               questions_json, created_at
+                        FROM voxorix_sessions
+                        WHERE session_id = %s AND user_id = %s;
                         """,
-                        (limit,),
+                        (session_id, user_id),
                     )
-                    rows = cur.fetchall()
-            return [
-                {
-                    "session_id": r[0],
-                    "role_title": r[1],
-                    "track": r[2],
-                    "company_name": r[3],
-                    "created_at": r[4].isoformat() if r[4] else None,
-                    "answered": int(r[5]),
-                    "avg_score": int(r[6]),
-                }
-                for r in rows
-            ]
-        except Exception as exc:
-            print(f"[neon_db] list_recent_sessions failed: {exc}")
-            return []
+                    srow = cur.fetchone()
+                    if not srow:
+                        return None
+                    cur.execute(
+                        """
+                        SELECT question_id, question_text, transcript, score, dimensions_json,
+                               feedback, improved_answer, coaching_message, follow_up_question,
+                               provider, model, latency_ms, delivery_json
+                        FROM voxorix_evaluations
+                        WHERE session_id = %s
+                        ORDER BY id ASC;
+                        """,
+                        (session_id,),
+                    )
+                    erows = cur.fetchall()
+            return {
+                "session_id": srow[0],
+                "role_title": srow[1],
+                "track": srow[2],
+                "difficulty": srow[3],
+                "mode": srow[4],
+                "style": srow[5],
+                "company_name": srow[6],
+                "questions": srow[7] or [],
+                "created_at": srow[8].isoformat() if srow[8] else None,
+                "evaluations": [
+                    {
+                        "question_id": r[0],
+                        "question_text": r[1],
+                        "transcript": r[2],
+                        "score": int(r[3]),
+                        "dimensions": r[4] or {},
+                        "feedback": r[5] or "",
+                        "improved_answer": r[6] or "",
+                        "coaching_message": r[7] or "",
+                        "follow_up_question": r[8] or "",
+                        "provider": r[9] or "",
+                        "model": r[10] or "",
+                        "latency_ms": float(r[11] or 0.0),
+                        "delivery": r[12],
+                    }
+                    for r in erows
+                ],
+            }
+        except Exception:
+            logger.exception("get_session_detail failed")
+            return None

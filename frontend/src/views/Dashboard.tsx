@@ -1,13 +1,16 @@
 import { ArrowUpRight, Mic2 } from 'lucide-react';
+import type { AuthUser } from '../lib/api';
 import { calibratedBandForScore, TRACKS, type SessionRecord } from '../lib/models';
 
 interface DashboardProps {
   sessions: SessionRecord[];
+  user?: AuthUser | null;
+  onSignIn?: () => void;
   onStartNew: (track?: string) => void;
   onOpenReport: (s: SessionRecord) => void;
 }
 
-export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps) {
+export function Dashboard({ sessions, user, onSignIn, onStartNew, onOpenReport }: DashboardProps) {
   const scored = sessions.filter((s) => s.score > 0);
   const avg = scored.length ? Math.round(scored.reduce((a, b) => a + b.score, 0) / scored.length) : 0;
   const best = scored.length ? Math.max(...scored.map((s) => s.score)) : 0;
@@ -24,6 +27,22 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
           <p className="mt-2 text-sm text-slate-400">
             Track readiness benchmarks across every simulated loop.
           </p>
+          {user ? (
+            <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-signal">
+              Cloud sync active · {user.email}
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-slate-500">
+              Sessions save on this device.{' '}
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="font-semibold text-signal hover:underline"
+              >
+                Sign in to sync across devices
+              </button>
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -93,6 +112,7 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">
                       {TRACKS.find((t) => t.id === s.track)?.title || s.track} · {s.answered}/{s.total} · {s.date}
+                      {s.questions.length === 0 ? ' · Cloud' : ''}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
@@ -111,7 +131,7 @@ export function Dashboard({ sessions, onStartNew, onOpenReport }: DashboardProps
             Jump into a drill
           </h2>
           <div className="divide-y divide-white/[0.08] border-y border-white/[0.08]">
-            {TRACKS.slice(0, 4).map((t) => (
+            {TRACKS.map((t) => (
               <button
                 key={t.id}
                 type="button"

@@ -1,5 +1,5 @@
 import { LayoutDashboard, Mic2, Moon, Sparkles, Sun } from 'lucide-react';
-import type { GatewayHealth } from '../lib/api';
+import type { AuthUser, GatewayHealth } from '../lib/api';
 
 export type Route = 'landing' | 'setup' | 'interview' | 'dashboard' | 'report' | 'architecture';
 
@@ -9,9 +9,12 @@ interface NavbarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   health?: GatewayHealth;
+  user?: AuthUser | null;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
-export function Navbar({ route, onNavigate, theme, onToggleTheme }: NavbarProps) {
+export function Navbar({ route, onNavigate, theme, onToggleTheme, user, onSignIn, onSignOut }: NavbarProps) {
   const navItems: Array<{ id: Route; label: string }> = [
     { id: 'landing', label: 'Overview' },
     { id: 'setup', label: 'Practice' },
@@ -65,6 +68,29 @@ export function Navbar({ route, onNavigate, theme, onToggleTheme }: NavbarProps)
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
+
+            {user ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden max-w-[120px] truncate font-mono text-[10px] uppercase tracking-wider text-slate-400 md:inline">
+                  {user.name || user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex h-8 items-center rounded-lg border border-white/[0.12] px-3 text-xs font-semibold text-slate-300 transition-colors hover:border-white/30 hover:text-white"
+                >
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex h-8 items-center rounded-lg border border-white/[0.12] px-3 text-xs font-semibold text-slate-300 transition-colors hover:border-white/30 hover:text-white"
+              >
+                Sign in
+              </button>
+            )}
 
             <button
               type="button"

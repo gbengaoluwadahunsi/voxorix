@@ -1,3 +1,5 @@
+import type { DeliveryMetrics } from './delivery';
+
 export interface Interviewer {
   id: 'maya' | 'jonas' | 'amina';
   name: string;
@@ -13,7 +15,7 @@ export interface Track {
   title: string;
   desc: string;
   badge: string;
-  category: 'Core' | 'Enterprise & B2B' | 'High-Stakes';
+  category: 'Enterprise & B2B' | 'High-Stakes';
   accent: string;
 }
 
@@ -23,6 +25,7 @@ export interface QuestionItem {
   role: string;
   interviewerId: 'maya' | 'jonas' | 'amina';
   type: 'introduction' | 'behavioral' | 'technical';
+  isFollowUp?: boolean;
 }
 
 export interface EvaluationResult {
@@ -48,6 +51,7 @@ export interface EvaluationResult {
   provider: string;
   model: string;
   latencyMs: number;
+  delivery?: DeliveryMetrics;
 }
 
 export interface SessionRecord {
@@ -96,62 +100,28 @@ export const INTERVIEWERS: Interviewer[] = [
 
 export const TRACKS: Track[] = [
   {
-    id: 'technical',
-    title: 'Technical & Systems Panel',
-    desc: 'Multi-interviewer architecture, tradeoffs, and production deep-dives.',
-    badge: 'PANEL',
-    category: 'Core',
-    accent: '#6E7BFF',
-  },
-  {
-    id: 'pitch',
-    title: 'Investor Pitch Defense',
-    desc: 'Defend moat, unit economics, and GTM against skeptical VC probes.',
-    badge: 'HIGH-STAKES',
-    category: 'High-Stakes',
-    accent: '#F59E0B',
-  },
-  {
     id: 'sales_enablement',
     title: 'Enterprise Sales Drills',
-    desc: 'Live objection-handling for revenue teams against tough enterprise buyers.',
+    desc: 'Objection handling, procurement stalls, and deal recovery for enterprise revenue teams.',
     badge: 'B2B',
     category: 'Enterprise & B2B',
     accent: '#10E59B',
   },
   {
-    id: 'oral_boards',
-    title: 'Medical & Legal Oral Boards',
-    desc: 'High-precision case defense under strict board-style follow-up pressure.',
-    badge: 'VERTICAL',
+    id: 'pitch',
+    title: 'Investor Pitch Defense',
+    desc: 'Defend your moat, unit economics, and GTM under skeptical partner-meeting pressure.',
+    badge: 'HIGH-STAKES',
     category: 'High-Stakes',
-    accent: '#FB7185',
-  },
-  {
-    id: 'cohort_readiness',
-    title: 'University & Cohort Eval',
-    desc: 'Standardized readiness benchmarking for bootcamps, universities, and cohorts.',
-    badge: 'INSTITUTION',
-    category: 'Enterprise & B2B',
-    accent: '#38BDF8',
-  },
-  {
-    id: 'crisis_comms',
-    title: 'Executive Media & Crisis',
-    desc: 'Boardroom & press briefings where clarity under pressure matters most.',
-    badge: 'EXEC',
-    category: 'High-Stakes',
-    accent: '#A78BFA',
+    accent: '#F59E0B',
   },
 ];
 
 export const ROLES = [
-  'Software Engineer',
   'Enterprise Account Executive',
+  'Sales Leader',
   'Founder / Pitch',
-  'Medical / Legal Candidate',
-  'Executive / Spokesperson',
-  'Cohort Graduate',
+  'Chief Revenue Officer',
 ];
 
 export function getInterviewerById(id?: string): Interviewer {
@@ -219,42 +189,10 @@ export function buildLocalQuestions(
       'How do you handle a security or procurement objection without discounting?',
       'A champion goes dark two weeks before quarter-end. What is your next move?',
     ],
-    oral_boards: [
-      'Summarize the core presenting case, differential priorities, and immediate risk factors.',
-      'Defend your primary decision: what alternative did you rule out and on what evidence?',
-      'A critical constraint changes mid-case. How do you adapt your protocol under time pressure?',
-      'Walk me through the ethical or compliance boundary in this scenario.',
-      'State your final recommendation and the exact outcome metric you will monitor.',
-    ],
-    crisis_comms: [
-      'Give a 60-second opening statement addressing a high-severity customer-facing incident.',
-      'A journalist presses you on whether leadership knew about the risk earlier. Respond directly.',
-      'How do you align board members, customers, and employees when facts are still evolving?',
-      'Defend the hardest tradeoff you made during the response without sounding defensive.',
-      'What concrete accountability measures ensure this never repeats?',
-    ],
-    cohort_readiness: [
-      'Introduce yourself clearly in 60 seconds, highlighting your strongest shipped project.',
-      'Walk me through a technical or analytical problem you solved from ambiguity to measurable result.',
-      'Tell me about critical feedback you received and how your execution changed afterward.',
-      'Describe a team conflict or deadline crunch and the specific action you owned.',
-      'Why are you ready to deliver value in your target role from week one?',
-    ],
-  };
-
-  const roleBanks: Record<string, string[]> = {
-    'Software Engineer': [
-      'Give me a concise overview of your engineering background and the systems you are proudest of shipping.',
-      'Walk me through the hardest production incident or debugging challenge you personally led.',
-      'Describe a major architectural tradeoff you made between velocity, reliability, and cost.',
-      'How do you keep a real-time service responsive under unpredictable latency spikes?',
-      'Tell me about a time you influenced an engineering decision without direct authority.',
-    ],
   };
 
   let list =
-    trackBanks[track] ||
-    roleBanks[role] || [
+    trackBanks[track] || [
       `Give me a concise overview of your background for ${role}.`,
       `Walk me through a high-impact outcome that proves you are ready for ${role}.`,
       'Describe a difficult tradeoff or disagreement you navigated on a recent project.',
@@ -279,6 +217,6 @@ export function buildLocalQuestions(
     text,
     role,
     interviewerId: mode === 'PANEL' ? order[idx % order.length] : order[0],
-    type: idx === 0 ? 'introduction' : track === 'technical' || track === 'pitch' || track === 'oral_boards' ? 'technical' : 'behavioral',
+    type: idx === 0 ? 'introduction' : track === 'pitch' ? 'technical' : 'behavioral',
   }));
 }

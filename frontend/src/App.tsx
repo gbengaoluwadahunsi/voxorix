@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AuthModal } from './components/AuthModal';
 import { Navbar, type Route } from './components/Navbar';
-import { createRemoteSession, fetchGatewayHealth, prefetchTtsAudio, type GatewayHealth } from './lib/api';
+import {
+  createRemoteSession,
+  fetchGatewayHealth,
+  fetchMe,
+  fetchRemoteSession,
+  fetchRemoteSessions,
+  logoutUser,
+  prefetchTtsAudio,
+  type AuthUser,
+  type GatewayHealth,
+} from './lib/api';
 import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
 import { loadSessions, saveSession } from './lib/storage';
 import { Architecture } from './views/Architecture';
@@ -15,7 +26,7 @@ const INITIAL_HEALTH: GatewayHealth = {
   gatewayService: 'checking',
   inferenceOnline: false,
   inferenceMode: 'hybrid_fallback',
-  activeModel: 'vokara-star-rubric-v1',
+  activeModel: 'voxorix-star-rubric-v1',
   rivaConfigured: false,
   a2fConfigured: false,
   uptimeSec: 0,
@@ -46,10 +57,17 @@ export default function App() {
       return 'dark';
     }
   });
-  const [initialTrack, setInitialTrack] = useState<string>('technical');
+  const [initialTrack, setInitialTrack] = useState<string>('sales_enablement');
   const [health, setHealth] = useState<GatewayHealth>(INITIAL_HEALTH);
-  const [sessions, setSessions] = useState<SessionRecord[]>(() => loadSessions());
+  const [localSessions, setLocalSessions] = useState<SessionRecord[]>(() => loadSessions());
+  const [cloudSessions, setCloudSessions] = useState<SessionRecord[]>([]);
   const [activeReport, setActiveReport] = useState<SessionRecord | null>(() => loadSessions()[0] || null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const sessions = [
+    ...localSessions,
+    ...cloudSessions.filter((cs) => !localSessions.some((ls) => ls.id === cs.id)),
+  ];
 
   const [activeSession, setActiveSession] = useState<{
     id: string;
@@ -96,6 +114,31 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    fetchMe().then(async (user) => {
+      if (!alive || !user) return;
+      setAuthUser(user);
+      const cloud = await fetchRemoteSessions();
+      if (alive) setCloudSessions(cloud);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleAuthSuccess = useCallback(async (user: AuthUser) => {
+    setAuthUser(user);
+    const cloud = await fetchRemoteSessions();
+    setCloudSessions(cloud);
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await logoutUser();
+    setAuthUser(null);
+    setCloudSessions([]);
+  }, []);
+
   const handleQuickTrack = useCallback(
     (trackId: string) => {
       setInitialTrack(trackId);
@@ -133,7 +176,7 @@ export default function App() {
   );
 
   const handleFinishSession = useCallback(
-    (answers: EvaluationResult[]) => {
+    (answers: EvaluationResult[], finalQuestions: QuestionItem[]) => {
       if (!activeSession) return;
       const scored = answers.filter((a) => a && a.score > 0);
       const avg = scored.length ? Math.round(scored.reduce((s, a) => s + a.score, 0) / scored.length) : 0;
@@ -144,19 +187,35 @@ export default function App() {
         companyName: activeSession.config.companyName,
         score: avg,
         answered: answers.filter(Boolean).length,
-        total: activeSession.questions.length,
+        total: finalQuestions.length,
         date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        questions: activeSession.questions,
+        questions: finalQuestions,
         answers,
         provider: answers[0]?.provider || 'local_deterministic',
       };
       const updated = saveSession(record);
-      setSessions(updated);
+      setLocalSessions(updated);
       setActiveReport(record);
       setActiveSession(null);
+      if (authUser) {
+        void fetchRemoteSessions().then(setCloudSessions);
+      }
       navigate('report');
     },
-    [activeSession, navigate]
+    [activeSession, authUser, navigate]
+  );
+
+  const handleOpenReport = useCallback(
+    async (s: SessionRecord) => {
+      let record = s;
+      if (s.questions.length === 0 && authUser) {
+        const detail = await fetchRemoteSession(s.id);
+        if (detail) record = detail;
+      }
+      setActiveReport(record);
+      navigate('report');
+    },
+    [authUser, navigate]
   );
 
   return (
@@ -167,6 +226,9 @@ export default function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         health={health}
+        user={authUser}
+        onSignIn={() => setAuthOpen(true)}
+        onSignOut={() => void handleSignOut()}
       />
 
       <main>
@@ -189,13 +251,14 @@ export default function App() {
         {route === 'dashboard' && (
           <Dashboard
             sessions={sessions}
+            user={authUser}
+            onSignIn={() => setAuthOpen(true)}
             onStartNew={(track) => {
               if (track) setInitialTrack(track);
               navigate('setup');
             }}
             onOpenReport={(s) => {
-              setActiveReport(s);
-              navigate('report');
+              void handleOpenReport(s);
             }}
           />
         )}
@@ -205,13 +268,14 @@ export default function App() {
           ) : (
             <Dashboard
               sessions={sessions}
+              user={authUser}
+              onSignIn={() => setAuthOpen(true)}
               onStartNew={(track) => {
                 if (track) setInitialTrack(track);
                 navigate('setup');
               }}
               onOpenReport={(s) => {
-                setActiveReport(s);
-                navigate('report');
+                void handleOpenReport(s);
               }}
             />
           ))}
@@ -221,6 +285,14 @@ export default function App() {
       <footer className="no-print border-t border-white/[0.06] px-4 pb-24 pt-8 text-center font-mono text-[11px] text-slate-500 md:pb-8">
         Voxorix · Real-Time AI Interview &amp; Communication Studio · voxorix.ai
       </footer>
+
+      <AuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onSuccess={(user) => {
+          void handleAuthSuccess(user);
+        }}
+      />
     </div>
   );
 }

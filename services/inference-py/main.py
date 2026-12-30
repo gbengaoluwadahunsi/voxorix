@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import time
 import uuid
+from io import BytesIO
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from providers.auth import generate_token, hash_password, hash_token, verify_password
 from providers.database import NeonDatabase
 from providers.evaluator import evaluate_locally
 from providers.nvidia_nim import NvidiaNimClient
@@ -21,6 +25,12 @@ from providers.tinyasr_adapter import TinyAsrAdapter
 from providers.tts_adapter import NeuralTtsAdapter
 
 load_dotenv()
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("voxorix.api")
 
 app = FastAPI(
     title="Voxorix AI Inference Engine",
@@ -35,6 +45,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def log_requests(request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    logger.info("%s %s -> %s (%sms)", request.method, request.url.path, response.status_code, elapsed_ms)
+    return response
 
 nim_client = NvidiaNimClient()
 riva_adapter = RivaPipelineAdapter()
@@ -118,6 +137,22 @@ class EvaluateRequest(BaseModel):
     role_title: str = "Software Engineer"
     track: str = "job"
     company_name: str = ""
+    context: str = ""
+    delivery: dict[str, Any] | None = None
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 TRACK_BANKS: dict[str, list[str]] = {
@@ -134,27 +169,6 @@ TRACK_BANKS: dict[str, list[str]] = {
         "Walk me through a stalled enterprise deal you re-opened and the exact lever that moved it.",
         "How do you handle a security or procurement objection without discounting?",
         "A champion goes dark two weeks before quarter-end. What is your next move?",
-    ],
-    "oral_boards": [
-        "Summarize the core presenting case, differential priorities, and immediate risk factors.",
-        "Defend your primary decision: what alternative did you rule out and on what evidence?",
-        "A critical constraint changes mid-case. How do you adapt your protocol under time pressure?",
-        "Walk me through the ethical or compliance boundary in this scenario.",
-        "State your final recommendation and the exact outcome metric you will monitor.",
-    ],
-    "crisis_comms": [
-        "Give a 60-second opening statement addressing a high-severity customer-facing incident.",
-        "A journalist presses you on whether leadership knew about the risk earlier. Respond directly.",
-        "How do you align board members, customers, and employees when facts are still evolving?",
-        "Defend the hardest tradeoff you made during the response without sounding defensive.",
-        "What concrete accountability measures ensure this never repeats?",
-    ],
-    "cohort_readiness": [
-        "Introduce yourself clearly in 60 seconds, highlighting your strongest shipped project.",
-        "Walk me through a technical or analytical problem you solved from ambiguity to measurable result.",
-        "Tell me about critical feedback you received and how your execution changed afterward.",
-        "Describe a team conflict or deadline crunch and the specific action you owned.",
-        "Why are you ready to deliver value in your target role from week one?",
     ],
 }
 
@@ -186,7 +200,7 @@ def _generate_questions(req: CreateSessionRequest) -> list[dict[str, Any]]:
             "text": text,
             "role": req.role_title,
             "interviewerId": panel[i % len(panel)] if req.mode.upper() == "PANEL" else panel[0],
-            "type": "introduction" if i == 0 else ("technical" if req.track in {"technical", "pitch"} else "behavioral"),
+            "type": "introduction" if i == 0 else ("technical" if req.track == "pitch" else "behavioral"),
         })
     return questions
 
@@ -202,6 +216,7 @@ async def healthz() -> dict[str, Any]:
         "tinyasr": tinyasr_adapter.status(),
         "tts": tts_adapter.status(),
         "database": db.status(),
+        "auth": {"enabled": db.is_configured},
         "pipeline": riva_adapter.capabilities(),
     }
 
@@ -250,8 +265,85 @@ async def telemetry() -> dict[str, Any]:
     }
 
 
+def _public_user(user: dict[str, Any]) -> dict[str, Any]:
+    return {"id": user["id"], "email": user["email"], "name": user.get("name", "")}
+
+
+def _optional_user(authorization: str | None) -> dict[str, Any] | None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        return None
+    return db.get_user_by_token_hash(hash_token(token))
+
+
+def _require_user(authorization: str | None) -> dict[str, Any]:
+    user = _optional_user(authorization)
+    if not user:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    return user
+
+
+def _issue_token(user_id: int) -> str:
+    token = generate_token()
+    if not db.create_auth_token(user_id, hash_token(token)):
+        raise HTTPException(status_code=503, detail="Account storage is temporarily unavailable")
+    return token
+
+
+@app.post("/api/v1/auth/register")
+async def register(req: RegisterRequest) -> dict[str, Any]:
+    email = req.email.strip().lower()
+    name = req.name.strip()[:80]
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    if len(req.password) < 8 or len(req.password) > 128:
+        raise HTTPException(status_code=422, detail="Password must be between 8 and 128 characters")
+    if not db.is_configured:
+        raise HTTPException(status_code=503, detail="Account storage is not configured")
+    if db.get_user_by_email(email):
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = db.create_user(email, name, hash_password(req.password))
+    if not user:
+        raise HTTPException(status_code=503, detail="Could not create account; please try again")
+    token = _issue_token(user["id"])
+    logger.info("auth register user_id=%s", user["id"])
+    return {"token": token, "user": _public_user(user)}
+
+
+@app.post("/api/v1/auth/login")
+async def login(req: LoginRequest) -> dict[str, Any]:
+    email = req.email.strip().lower()
+    user = db.get_user_by_email(email) if db.is_configured else None
+    if not user or not verify_password(req.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    token = _issue_token(user["id"])
+    logger.info("auth login user_id=%s", user["id"])
+    return {"token": token, "user": _public_user(user)}
+
+
+@app.get("/api/v1/auth/me")
+async def me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = _require_user(authorization)
+    return {"user": _public_user(user)}
+
+
+@app.post("/api/v1/auth/logout")
+async def logout(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token:
+            db.delete_auth_token(hash_token(token))
+    return {"ok": True}
+
+
 @app.post("/api/v1/sessions")
-async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
+async def create_session(
+    req: CreateSessionRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = _optional_user(authorization)
     session_id = f"vk-{uuid.uuid4().hex[:10]}"
     questions = _generate_questions(req)
 
@@ -274,7 +366,7 @@ async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
                     "text": text,
                     "role": req.role_title,
                     "interviewerId": panel[i % len(panel)] if req.mode.upper() == "PANEL" else panel[0],
-                    "type": "introduction" if i == 0 else ("technical" if req.track in {"technical", "pitch", "oral_boards"} else "behavioral"),
+                    "type": "introduction" if i == 0 else ("technical" if req.track == "pitch" else "behavioral"),
                 }
                 for i, text in enumerate(custom_qs)
             ]
@@ -293,15 +385,23 @@ async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
     }
     SESSIONS[session_id] = session
     METRICS["sessions_created"] += 1
-    db.save_session(session)
+    db.save_session(session, user_id=user["id"] if user else None)
     return session
 
 
 @app.get("/api/v1/sessions")
-async def list_sessions() -> dict[str, Any]:
-    if db.is_configured:
-        return {"sessions": db.list_recent_sessions(), "source": "neon_postgres"}
-    return {"sessions": list(SESSIONS.values())[-20:], "source": "in_memory"}
+async def list_sessions(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = _require_user(authorization)
+    return {"sessions": db.list_user_sessions(user["id"]), "source": "neon_postgres"}
+
+
+@app.get("/api/v1/sessions/{session_id}")
+async def get_session(session_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = _require_user(authorization)
+    detail = db.get_session_detail(session_id, user["id"])
+    if not detail:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return detail
 
 
 class TtsRequest(BaseModel):
@@ -316,6 +416,49 @@ async def synthesize_tts(req: TtsRequest) -> Response:
     if not audio:
         return Response(status_code=503, content=b"", media_type="audio/mpeg")
     return Response(content=audio, media_type="audio/mpeg")
+
+
+@app.post("/api/v1/extract-context")
+async def extract_context(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Extract plain text from a resume, JD, pitch deck, or notes file."""
+    raw = await file.read()
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File is larger than 8 MB")
+    filename = file.filename or "upload"
+    lower = filename.lower()
+    text = ""
+    try:
+        if lower.endswith(".pdf"):
+            from pypdf import PdfReader
+
+            reader = PdfReader(BytesIO(raw))
+            text = "\n".join((page.extract_text() or "") for page in reader.pages[:20])
+        elif lower.endswith(".docx"):
+            from docx import Document
+
+            document = Document(BytesIO(raw))
+            parts = [paragraph.text for paragraph in document.paragraphs]
+            for table in document.tables:
+                for row in table.rows:
+                    parts.append(" | ".join(cell.text for cell in row.cells))
+            text = "\n".join(parts)
+        elif lower.endswith((".txt", ".md", ".csv", ".json")):
+            text = raw.decode("utf-8", errors="ignore")
+        else:
+            raise HTTPException(status_code=415, detail="Supported files: PDF, DOCX, TXT, MD, CSV, JSON")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("context extraction failed filename=%s", filename)
+        raise HTTPException(status_code=422, detail="Could not read that file. Paste the key text instead.")
+
+    clean = re.sub(r"[ \t]+", " ", text).strip()
+    return {
+        "filename": filename,
+        "text": clean[:6000],
+        "chars": len(clean),
+        "truncated": len(clean) > 6000,
+    }
 
 
 @app.post("/api/v1/transcribe")
@@ -347,6 +490,7 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
         role_title=req.role_title,
         track=req.track,
         company_name=req.company_name,
+        context=req.context,
     )
 
     if nim_result:
@@ -383,6 +527,7 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
         "coaching_message": result.get("coaching_message", ""),
         "follow_up_question": result.get("follow_up_question", ""),
         "retry_required": bool(result.get("retry_required", False)),
+        "delivery": req.delivery,
         "inference_meta": meta,
     }
     db.save_evaluation(response)
