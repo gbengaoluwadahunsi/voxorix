@@ -92,21 +92,45 @@ export async function createRemoteSession(payload: {
   }
 }
 
+const ttsCache = new Map<string, string>();
+const ttsInFlight = new Map<string, Promise<string | null>>();
+
 export async function fetchTtsAudio(text: string, interviewerId: string): Promise<string | null> {
-  try {
-    const res = await fetch(apiUrl('/api/v1/tts'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, interviewer_id: interviewerId }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (!blob || blob.size < 200) return null;
-    return URL.createObjectURL(blob);
-  } catch {
-    return null;
-  }
+  const key = `${interviewerId}::${text}`;
+  const cached = ttsCache.get(key);
+  if (cached) return cached;
+
+  const existing = ttsInFlight.get(key);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(apiUrl('/api/v1/tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, interviewer_id: interviewerId }),
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size < 200) return null;
+      const url = URL.createObjectURL(blob);
+      ttsCache.set(key, url);
+      return url;
+    } catch {
+      return null;
+    } finally {
+      ttsInFlight.delete(key);
+    }
+  })();
+
+  ttsInFlight.set(key, promise);
+  return promise;
+}
+
+export function prefetchTtsAudio(text: string, interviewerId: string): void {
+  if (!text) return;
+  void fetchTtsAudio(text, interviewerId);
 }
 
 export async function transcribeAudioBlob(blob: Blob, language = 'en'): Promise<{ text: string; provider: string } | null> {

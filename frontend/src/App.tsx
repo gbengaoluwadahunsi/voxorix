@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navbar, type Route } from './components/Navbar';
-import { createRemoteSession, fetchGatewayHealth, type GatewayHealth } from './lib/api';
+import { createRemoteSession, fetchGatewayHealth, prefetchTtsAudio, type GatewayHealth } from './lib/api';
 import { buildLocalQuestions, type EvaluationResult, type QuestionItem, type SessionRecord } from './lib/models';
 import { loadSessions, saveSession } from './lib/storage';
 import { Architecture } from './views/Architecture';
@@ -123,6 +123,9 @@ export default function App() {
           ? remote.questions
           : buildLocalQuestions(cfg.role, cfg.track, cfg.length, cfg.style, cfg.mode, cfg.companyName);
 
+      if (questions[0]) {
+        prefetchTtsAudio(questions[0].text, questions[0].interviewerId);
+      }
       setActiveSession({ id, config: cfg, questions });
       navigate('interview');
     },

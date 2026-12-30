@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Loader2, Mic, MicOff, RotateCcw, Send, Sparkles, Volume2 } from 'lucide-react';
-import { evaluateRemoteAnswer, transcribeAudioBlob } from '../lib/api';
+import { evaluateRemoteAnswer, prefetchTtsAudio, transcribeAudioBlob } from '../lib/api';
 import { getInterviewerById, INTERVIEWERS, type EvaluationResult, type QuestionItem } from '../lib/models';
 import { evaluateLocally } from '../lib/scoring';
 import { createRecognizer, speakText, stopSpeaking, type RecognizerHandle } from '../lib/speech';
@@ -54,6 +54,13 @@ export function Interview({ sessionId, config, questions, onFinish, onExit }: In
       onStart: () => setIsSpeaking(true),
       onEnd: () => setIsSpeaking(false),
     });
+
+    // Prefetch upcoming questions in the background so next turns start instantaneously
+    const next = questions[index + 1];
+    if (next) {
+      prefetchTtsAudio(next.text, getInterviewerById(next.interviewerId).id);
+    }
+
     return () => {
       stopSpeaking();
       stopCapture();

@@ -55,11 +55,6 @@ export function stopSpeaking() {
     activeAudio = null;
   }
   if (activeAudioUrl) {
-    try {
-      URL.revokeObjectURL(activeAudioUrl);
-    } catch {
-      // ignore
-    }
     activeAudioUrl = null;
   }
   if (isSpeechSupported()) {
@@ -136,10 +131,9 @@ export async function speakText(
     return;
   }
 
-  // 1. Try natural neural voice from backend (gender-matched: Maya/Sophia female, Jonas male)
+  // 1. Try natural neural voice from backend (cached/prefetched for instant playback)
   const audioUrl = await fetchTtsAudio(text, interviewerId);
   if (token !== activeToken) {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
     return;
   }
 
@@ -154,7 +148,6 @@ export async function speakText(
         if (finished) return;
         finished = true;
         if (activeAudioUrl === audioUrl) {
-          URL.revokeObjectURL(audioUrl);
           activeAudioUrl = null;
         }
         if (activeAudio === audio) {
@@ -179,7 +172,6 @@ export async function speakText(
       await audio.play();
       return;
     } catch {
-      URL.revokeObjectURL(audioUrl);
       activeAudioUrl = null;
       activeAudio = null;
     }
