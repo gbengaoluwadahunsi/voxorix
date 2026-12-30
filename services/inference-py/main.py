@@ -12,6 +12,7 @@ from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from providers.database import NeonDatabase
 from providers.evaluator import evaluate_locally
 from providers.nvidia_nim import NvidiaNimClient
 from providers.riva_adapter import RivaPipelineAdapter
@@ -36,6 +37,9 @@ app.add_middleware(
 nim_client = NvidiaNimClient()
 riva_adapter = RivaPipelineAdapter()
 tinyasr_adapter = TinyAsrAdapter()
+db = NeonDatabase()
+if db.is_configured:
+    db.init_schema()
 
 # Lightweight in-memory session store for demo/prototype runs
 SESSIONS: dict[str, dict[str, Any]] = {}
@@ -193,6 +197,7 @@ async def healthz() -> dict[str, Any]:
         "uptime_sec": round(time.time() - METRICS["started_at"], 1),
         "nvidia_nim": nim_client.status(),
         "tinyasr": tinyasr_adapter.status(),
+        "database": db.status(),
         "pipeline": riva_adapter.capabilities(),
     }
 
@@ -258,7 +263,15 @@ async def create_session(req: CreateSessionRequest) -> dict[str, Any]:
     }
     SESSIONS[session_id] = session
     METRICS["sessions_created"] += 1
+    db.save_session(session)
     return session
+
+
+@app.get("/api/v1/sessions")
+async def list_sessions() -> dict[str, Any]:
+    if db.is_configured:
+        return {"sessions": db.list_recent_sessions(), "source": "neon_postgres"}
+    return {"sessions": list(SESSIONS.values())[-20:], "source": "in_memory"}
 
 
 @app.post("/api/v1/transcribe")
@@ -307,9 +320,10 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
         }
 
     METRICS["evaluations_total"] += 1
-    return {
+    response = {
         "session_id": req.session_id,
         "question_id": req.question_id,
+        "question_text": req.question_text,
         "transcript": req.transcript,
         "score": result.get("overall", 0),
         "dimensions": {
@@ -327,3 +341,5 @@ async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
         "retry_required": bool(result.get("retry_required", False)),
         "inference_meta": meta,
     }
+    db.save_evaluation(response)
+    return response

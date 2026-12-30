@@ -10,6 +10,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
+      - key: DATABASE_URL
+        sync: false
       - key: TINYASR_LANGUAGE
         value: en
       - key: TINYASR_THREADS
@@ -22,3 +24,15 @@ services:
         value: nvidia/nemotron-3.5-lightning-30b-a3b
       - key: VOKARA_ENV
         value: production
+
+  - type: web
+    name: voxorix-gateway
+    runtime: go
+    plan: free
+    rootDir: services/gateway-go
+    buildCommand: go build -o server .
+    startCommand: ./server
+    healthCheckPath: /healthz
+    envVars:
+      - key: INFERENCE_URL
+        sync: false
