@@ -239,14 +239,17 @@ export default function App() {
 
   const handleStartSession = useCallback(
     async (cfg: SessionConfig) => {
-      if ((billing?.configured && billing.enforce && !isPro) || (!isPro && weeklyUsage.remaining <= 0)) {
+      // Free users get 2 Supportive 1-on-1 quick sessions a week; only when the
+      // weekly quota is exhausted do we route them to Pricing before the call.
+      // The backend is still the source of truth for the actual gate.
+      if (!isPro && weeklyUsage.remaining <= 0) {
         navigate('billing');
         return;
       }
 
       const effectiveCfg: SessionConfig = isPro
         ? cfg
-        : { ...cfg, mode: 'SINGLE', length: 'quick' };
+        : { ...cfg, mode: 'SINGLE', length: 'quick', style: 'Supportive' };
 
       const remoteResult = await createRemoteSession({
         role_title: effectiveCfg.role,
