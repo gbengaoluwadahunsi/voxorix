@@ -32,6 +32,11 @@ services:
         value: https://voxorix.com
       - key: VOXORIX_BILLING_ENFORCE
         value: "true"
+      # Comma-separated admin emails. Admins get Pro-equivalent access
+      # without a Stripe subscription. In addition to this list, the code
+      # ships with a built-in operator allowlist.
+      - key: VOXORIX_ADMIN_EMAILS
+        sync: false
       - key: TINYASR_LANGUAGE
         value: en
       - key: TINYASR_THREADS

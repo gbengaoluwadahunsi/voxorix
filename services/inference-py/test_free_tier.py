@@ -103,3 +103,51 @@ def test_signed_out_user_sees_friendly_prompt():
         r = client.post("/api/v1/sessions", json=_payload())
     assert r.status_code == 401
     assert "Starter" in r.json()["detail"]
+
+
+def _admin_user() -> dict:
+    return {"id": 42, "email": "admin@voxorix.test", "name": "Admin", "password_hash": ""}
+
+
+def test_admin_bypasses_all_free_tier_gates():
+    """An admin email gets Pro-equivalent access without a Stripe record."""
+    with patch("main._optional_user", return_value=_admin_user()), \
+         patch("main.ADMIN_EMAILS", frozenset({"admin@voxorix.test"})), \
+         patch.object(StripeBilling, "enforce", new_callable=PropertyMock, return_value=True):
+        r = client.post(
+            "/api/v1/sessions",
+            json=_payload(style="Challenging", mode="PANEL", length="standard"),
+        )
+    assert r.status_code == 200, r.text
+
+
+def test_admin_match_is_case_insensitive():
+    user = {"id": 43, "email": "Admin@Voxorix.Test", "name": "", "password_hash": ""}
+    with patch("main._optional_user", return_value=user), \
+         patch("main.ADMIN_EMAILS", frozenset({"admin@voxorix.test"})), \
+         patch.object(StripeBilling, "enforce", new_callable=PropertyMock, return_value=True):
+        r = client.post("/api/v1/sessions", json=_payload(style="Challenging"))
+    assert r.status_code == 200, r.text
+
+
+def test_billing_status_reports_admin_plan():
+    with patch("main._optional_user", return_value=_admin_user()), \
+         patch("main.ADMIN_EMAILS", frozenset({"admin@voxorix.test"})):
+        r = client.get("/api/v1/billing/status")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["active"] is True
+    assert body["admin"] is True
+    assert body["plan"] == "admin"
+
+
+def test_non_admin_subscriber_is_not_admin():
+    """A paying subscriber is Pro but not admin."""
+    with patch("main._optional_user", return_value=_mock_user()), \
+         patch("main.ADMIN_EMAILS", frozenset({"admin@voxorix.test"})), \
+         patch("main._is_pro_record", return_value=True):
+        r = client.get("/api/v1/billing/status")
+    body = r.json()
+    assert body["active"] is True
+    assert body["admin"] is False
+    assert body["plan"] == "pro"

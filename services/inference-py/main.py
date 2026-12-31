@@ -88,6 +88,17 @@ db = NeonDatabase()
 if db.is_configured:
     db.init_schema()
 
+# Admins get Pro-equivalent access without a Stripe subscription. Paying
+# subscribers are not admins; this list is the operator allowlist. Set
+# VOXORIX_ADMIN_EMAILS to a comma-separated list to add or override.
+_ADMIN_EMAILS_DEFAULT = frozenset({"gbengaoluwadahunsicodes@gmail.com"})
+_ADMIN_EMAILS_ENV = {
+    e.strip().lower()
+    for e in os.environ.get("VOXORIX_ADMIN_EMAILS", "").split(",")
+    if e.strip()
+}
+ADMIN_EMAILS = frozenset(_ADMIN_EMAILS_DEFAULT | _ADMIN_EMAILS_ENV)
+
 
 @app.on_event("startup")
 async def _warm_neutts() -> None:
@@ -654,17 +665,31 @@ def _is_pro_record(record: dict[str, Any] | None) -> bool:
     return bool(record and record.get("status") in ACTIVE_SUBSCRIPTION_STATUSES)
 
 
+def _is_admin(user: dict[str, Any] | None) -> bool:
+    if not user:
+        return False
+    email = (user.get("email") or "").strip().lower()
+    return bool(email) and email in ADMIN_EMAILS
+
+
+def _has_pro_access(user: dict[str, Any] | None, record: dict[str, Any] | None) -> bool:
+    return _is_pro_record(record) or _is_admin(user)
+
+
 @app.get("/api/v1/billing/status")
 async def billing_status(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     user = _optional_user(authorization)
     record = db.get_billing(user["id"]) if user and db.is_configured else None
-    active = _is_pro_record(record)
+    is_admin = _is_admin(user)
+    is_pro = _is_pro_record(record)
+    active = is_pro or is_admin
     return {
         **billing.status(),
         "authenticated": bool(user),
-        "plan": "pro" if active else "free",
+        "plan": "admin" if is_admin else ("pro" if is_pro else "free"),
         "active": active,
-        "status": record.get("status") if record else "inactive",
+        "admin": is_admin,
+        "status": "admin" if is_admin else (record.get("status") if record else "inactive"),
         "current_period_end": record.get("current_period_end") if record else None,
         "has_customer": bool(record and record.get("stripe_customer_id")),
     }
@@ -808,7 +833,7 @@ async def create_session(
     user = _optional_user(authorization)
     # Free-tier limits: 2 sessions/week, Supportive-only questioning style,
     # 1-on-1 (not panel), 3-question quick rooms. Pro Pilot unlocks the rest.
-    if billing.enforce:
+    if billing.enforce and not _is_admin(user):
         if not user:
             raise HTTPException(
                 status_code=401,
