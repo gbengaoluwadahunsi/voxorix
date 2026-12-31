@@ -43,30 +43,33 @@ export function Privacy() {
 
         <h2 className="mt-8 text-lg font-semibold text-white">4. Who we share it with</h2>
         <p>
-          We use a small number of processors to run Voxorix. Each one receives only the data it needs for the task:
+          We use a small number of trusted service providers to run Voxorix. Each one is bound by a
+          data-processing agreement and receives only the data it needs for its task. We share your
+          data with the following categories of recipient:
         </p>
         <ul className="list-disc space-y-1 pl-5">
-          <li><strong>Neon</strong> (cloud Postgres) — stores your account, sessions and evaluations.</li>
-          <li><strong>Render</strong> — hosts the backend.</li>
-          <li><strong>Vercel</strong> — hosts the frontend.</li>
-          <li><strong>Resend</strong> — sends transactional email.</li>
-          <li><strong>Stripe</strong> — handles payment and subscription data.</li>
-          <li><strong>NVIDIA</strong> (API catalog) — receives the text of your answers and generated prompts for live LLM scoring and coaching, under NVIDIA&apos;s API terms.</li>
-          <li><strong>Hugging Face</strong> — the voice-synthesis model is downloaded from Hugging Face on first boot; your interview content is <em>not</em> sent to Hugging Face at runtime.</li>
-          <li><strong>Sentry</strong> — receives error reports, which may include an error message and stack trace. We ask Sentry not to collect personal information (<code>send_default_pii=False</code>).</li>
+          <li><strong>Cloud hosting and database providers</strong> — host the application and store your account, sessions and evaluations.</li>
+          <li><strong>Transactional email provider</strong> — sends verification, password-reset and magic-link emails on our behalf.</li>
+          <li>
+            <strong>Payment provider — Stripe</strong> — handles payment and subscription data on our behalf. Stripe acts as a separate data controller for payment details; its privacy policy is at{' '}
+            <a href="https://stripe.com/privacy" className="underline" target="_blank" rel="noreferrer">stripe.com/privacy</a>.
+          </li>
+          <li><strong>AI model providers</strong> — receive the text of your answers and generated prompts to run the live scoring, coaching and voice generation. They are contractually barred from using your content to train their own models.</li>
+          <li><strong>Error-monitoring provider</strong> — receives error messages and stack traces to help us fix bugs. We configure it not to collect personal information (<code>send_default_pii=False</code>).</li>
+          <li><strong>Competent authorities</strong> — where we are legally required to share data with them.</li>
         </ul>
 
         <h2 className="mt-8 text-lg font-semibold text-white">5. Where data is stored</h2>
         <p>
-          Our primary database and application servers are hosted in <strong>[CONFIRM: Render region, e.g. &quot;Frankfurt (EU)&quot;]</strong>. If a processor transfers data outside the UK/EEA, it does so under Standard Contractual Clauses or an equivalent transfer mechanism. Transcripts sent to NVIDIA for live scoring are processed in NVIDIA&apos;s data centres under their terms.
+          Our primary database and application servers are hosted in <strong>[CONFIRM: region, e.g. &quot;Frankfurt (EU)&quot;]</strong>. If a service provider transfers data outside the UK/EEA, it does so under Standard Contractual Clauses or an equivalent transfer mechanism. Transcripts sent to our AI model providers for live scoring are processed in their data centres under their terms.
         </p>
 
         <h2 className="mt-8 text-lg font-semibold text-white">6. How long we keep it</h2>
         <ul className="list-disc space-y-1 pl-5">
           <li>Account, sessions and evaluations: for as long as your account exists.</li>
-          <li>Transactional emails: 30 days in Resend&apos;s logs.</li>
+          <li>Transactional email logs: 30 days.</li>
           <li>Billing records: 6 years after the end of the subscription, to meet UK accounting rules.</li>
-          <li>Error reports in Sentry: 30 days.</li>
+          <li>Error reports: 30 days.</li>
           <li>When you delete your account, we delete your account record, sessions and evaluations immediately. Billing records are retained for the statutory period above, with your identifiers minimised.</li>
         </ul>
 
