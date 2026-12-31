@@ -48,7 +48,8 @@ export function Setup({
     companyName: '',
     difficulty: 'Realistic',
     length: 'quick',
-    style: 'Balanced',
+    // Free Starter plan is Supportive-only; Pro unlocks Balanced and Challenging.
+    style: isPro ? 'Balanced' : 'Supportive',
     mode: isPro ? 'PANEL' : 'SINGLE',
     context: '',
   });
@@ -265,20 +266,25 @@ export function Setup({
             <div>
               <span className="mb-1.5 block text-xs font-semibold text-white">Questioning style</span>
               <div className="grid grid-cols-3 gap-2">
-                {['Supportive', 'Balanced', 'Challenging'].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => update('style', s)}
-                    className={`rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
-                      cfg.style === s
-                        ? 'border-ink bg-ink text-obsidian'
-                        : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
+                {['Supportive', 'Balanced', 'Challenging'].map((s) => {
+                  const locked = !isPro && s !== 'Supportive';
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => (locked ? onUpgrade() : update('style', s))}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                        cfg.style === s
+                          ? 'border-ink bg-ink text-obsidian'
+                          : 'border-white/[0.14] bg-surface text-slate-400 hover:text-white'
+                      }`}
+                      title={locked ? 'Pro Pilot unlocks Balanced and Challenging styles' : undefined}
+                    >
+                      {locked && <Lock className="h-3 w-3 text-signal" />}
+                      {s}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

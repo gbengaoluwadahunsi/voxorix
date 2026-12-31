@@ -134,10 +134,10 @@ export function Billing({ user, billing, onSignIn, onRefresh, onBack }: BillingP
         </div>
       )}
       {billing?.configured && billing.enforce && !active && (
-        <div className="mt-6 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+        <div className="mt-6 rounded-lg border border-white/[0.12] bg-surface px-4 py-3 text-xs text-slate-300">
           {user
-            ? `An active ${planName} subscription is required to start new rooms on this workspace.`
-            : `Sign in and activate ${planName} to start new rooms on this workspace.`}
+            ? `You're on Starter — 2 Supportive-style 1-on-1 sessions a week, free forever. ${planName} unlocks the full panel, Balanced and Challenging styles, 5-axis rubric, and unlimited sessions.`
+            : `Sign in to start on Starter for free (2 sessions a week), or activate ${planName} for the full panel and unlimited sessions.`}
         </div>
       )}
       {billing && !billing.configured && (

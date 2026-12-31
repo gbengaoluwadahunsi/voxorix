@@ -781,6 +781,29 @@ class NeonDatabase:
             logger.exception("list_user_sessions failed")
             return []
 
+    def count_user_sessions_this_week(self, user_id: int) -> int:
+        """Count sessions this user created since the start of the current ISO week (Monday 00:00 UTC)."""
+        if not self.is_configured:
+            return 0
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT COUNT(*) FROM voxorix_sessions
+                         WHERE user_id = %s
+                           AND created_at >= DATE_TRUNC('week', NOW() AT TIME ZONE 'UTC');
+                        """,
+                        (user_id,),
+                    )
+                    row = cur.fetchone()
+            return int(row[0]) if row else 0
+        except Exception:
+            logger.exception("count_user_sessions_this_week failed for user_id=%s", user_id)
+            return 0
+
     def get_session_detail(self, session_id: str, user_id: int | None = None) -> dict[str, Any] | None:
         if not self.is_configured:
             return None

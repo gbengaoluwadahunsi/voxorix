@@ -806,15 +806,43 @@ async def create_session(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     user = _optional_user(authorization)
+    # Free-tier limits: 2 sessions/week, Supportive-only questioning style,
+    # 1-on-1 (not panel), 3-question quick rooms. Pro Pilot unlocks the rest.
     if billing.enforce:
         if not user:
-            raise HTTPException(status_code=401, detail="Sign in and start Pro Pilot to begin a session")
+            raise HTTPException(
+                status_code=401,
+                detail="Sign in to start a session. Starter is free, 2 sessions a week.",
+            )
         record = db.get_billing(user["id"]) if db.is_configured else None
         if not _is_pro_record(record):
-            raise HTTPException(
-                status_code=402,
-                detail="An active Pro Pilot subscription is required to start a session",
-            )
+            if req.style.lower() != "supportive":
+                raise HTTPException(
+                    status_code=402,
+                    detail="Upgrade to Pro Pilot to use other questioning styles. "
+                    "Free Starter plan is Supportive-only.",
+                )
+            if req.mode.upper() == "PANEL":
+                raise HTTPException(
+                    status_code=402,
+                    detail="Upgrade to Pro Pilot for the 3-person panel. "
+                    "Free Starter plan is 1-on-1.",
+                )
+            if (req.length or "").lower() not in ("quick", ""):
+                raise HTTPException(
+                    status_code=402,
+                    detail="Upgrade to Pro Pilot for 5-question deep rooms. "
+                    "Free Starter plan is 3-question quick rooms.",
+                )
+            if db.is_configured:
+                used = db.count_user_sessions_this_week(int(user["id"]))
+                if used >= 2:
+                    raise HTTPException(
+                        status_code=402,
+                        detail="Free Starter plan is 2 sessions per week. "
+                        "Your weekly limit resets at the start of next week. "
+                        "Upgrade to Pro Pilot for unlimited sessions.",
+                    )
     session_id = f"vk-{uuid.uuid4().hex[:10]}"
     questions = _generate_questions(req)
 

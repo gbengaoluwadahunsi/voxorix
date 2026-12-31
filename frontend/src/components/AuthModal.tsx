@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ExternalLink, Loader2, X } from 'lucide-react';
+import { Eye, EyeOff, ExternalLink, Loader2, X } from 'lucide-react';
 import {
   loginUser,
   registerUser,
@@ -36,6 +36,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [devLink, setDevLink] = useState('');
@@ -187,17 +188,29 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
                   </button>
                 )}
               </div>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={mode === 'register' ? 8 : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                className="w-full rounded-lg border border-white/[0.14] bg-surface px-3.5 py-2.5 text-sm text-white outline-none transition-colors focus:border-signal"
-                placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
-              />
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={mode === 'register' ? 8 : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className="w-full rounded-lg border border-white/[0.14] bg-surface px-3.5 py-2.5 pr-11 text-sm text-white outline-none transition-colors focus:border-signal"
+                  placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  tabIndex={-1}
+                  className="absolute inset-y-0 right-0 flex items-center justify-center px-3 text-slate-400 transition-colors hover:text-white focus:outline-none focus-visible:text-white"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {mode === 'login' && (
                 <button
                   type="button"
