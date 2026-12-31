@@ -64,6 +64,7 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
   const [answers, setAnswers] = useState<EvaluationResult[]>([]);
   const [transcript, setTranscript] = useState('');
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPreparingVoice, setIsPreparingVoice] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -102,9 +103,16 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
   useEffect(() => {
     if (!activePromptText) return;
     setQuestionExpanded(false);
+    setIsPreparingVoice(true);
     speakText(activePromptText, interviewer.id, {
-      onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
+      onStart: () => {
+        setIsPreparingVoice(false);
+        setIsSpeaking(true);
+      },
+      onEnd: () => {
+        setIsPreparingVoice(false);
+        setIsSpeaking(false);
+      },
     });
 
     const next = roomQuestions[index + 1];
@@ -113,6 +121,7 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
     }
 
     return () => {
+      setIsPreparingVoice(false);
       stopSpeaking();
       stopCapture();
     };
@@ -364,8 +373,14 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
         <div className="flex flex-col justify-between">
           <div className="border-b border-white/[0.09] pb-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
+              <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
                 {isFollowUpTurn ? `${interviewer.name.split(' ')[0]} follows up` : `${interviewer.name.split(' ')[0]} asks`}
+                {isPreparingVoice && (
+                  <span className="inline-flex items-center gap-1 text-signal normal-case tracking-normal">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Preparing voice…
+                  </span>
+                )}
               </span>
               <div className="flex items-center gap-3">
                 {activePromptText.length > 110 && (
@@ -379,12 +394,19 @@ export function Interview({ sessionId, config, questions, isPro, onUpgrade, onFi
                 )}
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setIsPreparingVoice(true);
                     speakText(activePromptText, interviewer.id, {
-                      onStart: () => setIsSpeaking(true),
-                      onEnd: () => setIsSpeaking(false),
-                    })
-                  }
+                      onStart: () => {
+                        setIsPreparingVoice(false);
+                        setIsSpeaking(true);
+                      },
+                      onEnd: () => {
+                        setIsPreparingVoice(false);
+                        setIsSpeaking(false);
+                      },
+                    });
+                  }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-white"
                 >
                   <Volume2 className="h-3.5 w-3.5" />

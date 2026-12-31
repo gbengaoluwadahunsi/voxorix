@@ -102,17 +102,29 @@ ADMIN_EMAILS = frozenset(_ADMIN_EMAILS_DEFAULT | _ADMIN_EMAILS_ENV)
 
 @app.on_event("startup")
 async def _warm_neutts() -> None:
-    """Load NeuTTS Mini 1 in the background so the first request isn't slow.
+    """Load NeuTTS Mini 1 and prime each persona so the first real request is fast.
 
-    Uses the on_event hook rather than lifespan to keep the change minimal;
-    a future refactor can migrate the whole app to FastAPI's lifespan API.
+    The library's warmup() handles generic JIT cost, but each per-voice infer()
+    still has one-off allocation the first time it's used. We synthesize a tiny
+    throwaway clip for every persona at startup so the user's first "Enter room"
+    doesn't pay that cost on the critical path.
     """
     neutts = getattr(tts_adapter, "_neutts", None)
     if neutts is None or not neutts.is_configured:
         return
     import asyncio
 
-    asyncio.create_task(asyncio.to_thread(neutts.ensure_loaded))
+    async def _load_and_prime() -> None:
+        loaded = await asyncio.to_thread(neutts.ensure_loaded)
+        if not loaded:
+            return
+        for persona in sorted(getattr(neutts, "_loaded_voices", ())):
+            try:
+                await asyncio.to_thread(neutts._synthesize_wav, "Ready.", persona)
+            except Exception:
+                logger.exception("NeuTTS persona prime failed for %s", persona)
+
+    asyncio.create_task(_load_and_prime())
 
 # Lightweight in-memory session store for demo/prototype runs
 SESSIONS: dict[str, dict[str, Any]] = {}
