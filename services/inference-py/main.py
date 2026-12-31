@@ -35,6 +35,26 @@ logging.basicConfig(
 )
 logger = logging.getLogger("voxorix.api")
 
+# Sentry: on when SENTRY_DSN is set (empty in dev, filled on Render).
+_sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
+if _sentry_dsn:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+        sentry_sdk.init(
+            dsn=_sentry_dsn,
+            environment=os.getenv("VOKARA_ENV", "development"),
+            release=os.getenv("VOKARA_RELEASE") or None,
+            # Keep traces modest on the free plan (5M spans/month).
+            traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
+            send_default_pii=False,
+            integrations=[FastApiIntegration()],
+        )
+        logger.info("Sentry enabled")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Sentry init failed: %s", exc)
+
 app = FastAPI(
     title="Voxorix AI Inference Engine",
     version="1.0.0",
@@ -410,6 +430,58 @@ async def logout(authorization: str | None = Header(default=None)) -> dict[str, 
         if token:
             db.delete_auth_token(hash_token(token))
     return {"ok": True}
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str
+    confirm: str = Field(
+        default="",
+        description="Must be the literal string 'DELETE' to confirm intent.",
+    )
+
+
+@app.post("/api/v1/auth/delete-account")
+async def delete_account(
+    req: DeleteAccountRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Cancel the user's Stripe subscription and hard-delete all their data (UK GDPR Art. 17)."""
+    user = _require_user(authorization)
+    if req.confirm.strip() != "DELETE":
+        raise HTTPException(
+            status_code=400,
+            detail='Type "DELETE" in the confirm field to proceed.',
+        )
+    if not verify_password(req.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Password is incorrect")
+    user_id = int(user["id"])
+    # Cancel any active Stripe subscription first; don't block on failure, we still delete locally.
+    if billing.is_configured:
+        snapshot = db.get_billing(user_id)
+        sub_id = (snapshot or {}).get("stripe_subscription_id")
+        if sub_id:
+            ok = billing.cancel_subscription_now(sub_id)
+            if not ok:
+                logger.warning(
+                    "stripe cancel on account delete failed user_id=%s sub=%s",
+                    user_id,
+                    sub_id,
+                )
+    deleted = db.delete_user_and_data(user_id)
+    if not deleted:
+        raise HTTPException(status_code=500, detail="Account deletion failed. Please try again.")
+    logger.info("auth account deleted user_id=%s", user_id)
+    return {"ok": True}
+
+
+@app.get("/api/v1/auth/export-data")
+async def export_data(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Return the authenticated user's data as JSON (UK GDPR Art. 20 / data portability)."""
+    user = _require_user(authorization)
+    payload = db.export_user_data(int(user["id"]))
+    if payload is None:
+        raise HTTPException(status_code=503, detail="Data export is not available right now.")
+    return payload
 
 
 @app.post("/api/v1/auth/verify-email")

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal';
+import { CookieBanner } from './components/CookieBanner';
+import { Footer } from './components/Footer';
 import { Navbar, type Route } from './components/Navbar';
 import {
   createRemoteSession,
@@ -26,8 +28,11 @@ const AuthAction = lazy(() => import('./views/AuthAction').then((m) => ({ defaul
 const Billing = lazy(() => import('./views/Billing').then((m) => ({ default: m.Billing })));
 const Dashboard = lazy(() => import('./views/Dashboard').then((m) => ({ default: m.Dashboard })));
 const Interview = lazy(() => import('./views/Interview').then((m) => ({ default: m.Interview })));
+const Privacy = lazy(() => import('./views/Privacy').then((m) => ({ default: m.Privacy })));
 const Report = lazy(() => import('./views/Report').then((m) => ({ default: m.Report })));
+const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })));
 const Setup = lazy(() => import('./views/Setup').then((m) => ({ default: m.Setup })));
+const Terms = lazy(() => import('./views/Terms').then((m) => ({ default: m.Terms })));
 
 const INITIAL_HEALTH: GatewayHealth = {
   online: false,
@@ -49,6 +54,9 @@ const ROUTE_PATHS: Record<Route, string> = {
   report: '/report',
   billing: '/billing',
   architecture: '/architecture',
+  settings: '/settings',
+  privacy: '/privacy',
+  terms: '/terms',
   'verify-email': '/verify-email',
   'magic-link': '/magic-link',
   'reset-password': '/reset-password',
@@ -482,6 +490,20 @@ export default function App() {
             />
           )}
           {route === 'architecture' && <Architecture health={health} />}
+          {route === 'privacy' && <Privacy />}
+          {route === 'terms' && <Terms />}
+          {route === 'settings' && (
+            <Settings
+              user={authUser}
+              onSignIn={() => setAuthOpen(true)}
+              onAccountDeleted={() => {
+                setAuthUser(null);
+                setBilling(null);
+                setCloudSessions([]);
+                navigate('landing');
+              }}
+            />
+          )}
           {(route === 'verify-email' || route === 'magic-link' || route === 'reset-password') && (
             <AuthAction
               key={route}
@@ -498,9 +520,9 @@ export default function App() {
         </Suspense>
       </main>
 
-      <footer className="no-print border-t border-white/[0.06] px-4 pb-24 pt-8 text-center font-mono text-[11px] text-slate-500 md:pb-8">
-        Voxorix · Real-Time AI Interview &amp; Communication Studio · voxorix.ai
-      </footer>
+      <Footer />
+
+      <CookieBanner />
 
       <AuthModal
         open={authOpen}

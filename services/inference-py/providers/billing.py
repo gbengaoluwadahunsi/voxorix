@@ -187,3 +187,14 @@ class StripeBilling:
         except Exception:
             logger.exception("failed to retrieve Stripe subscription %s", subscription_id)
             return None
+
+    def cancel_subscription_now(self, subscription_id: str) -> bool:
+        """Cancel immediately (not at period end). Used when the user deletes their account."""
+        if not subscription_id:
+            return True
+        try:
+            stripe.Subscription.delete(subscription_id)
+            return True
+        except Exception:
+            logger.exception("failed to cancel Stripe subscription %s", subscription_id)
+            return False

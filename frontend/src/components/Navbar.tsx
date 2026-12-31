@@ -9,6 +9,9 @@ export type Route =
   | 'report'
   | 'billing'
   | 'architecture'
+  | 'settings'
+  | 'privacy'
+  | 'terms'
   | 'verify-email'
   | 'magic-link'
   | 'reset-password';
@@ -91,6 +94,13 @@ export function Navbar({ route, onNavigate, theme, onToggleTheme, user, billing,
                 <span className="hidden max-w-[120px] truncate font-mono text-[10px] uppercase tracking-wider text-slate-400 md:inline">
                   {user.name || user.email}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="inline-flex h-8 items-center rounded-lg border border-white/[0.12] px-3 text-xs font-semibold text-slate-300 transition-colors hover:border-white/30 hover:text-white"
+                >
+                  Settings
+                </button>
                 <button
                   type="button"
                   onClick={onSignOut}

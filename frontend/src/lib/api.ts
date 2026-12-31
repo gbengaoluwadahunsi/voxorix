@@ -263,6 +263,39 @@ export async function logoutUser(): Promise<void> {
   setAuthToken(null);
 }
 
+export async function deleteAccount(password: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/auth/delete-account'), {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, confirm: 'DELETE' }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.ok) {
+      setAuthToken(null);
+      return { ok: true };
+    }
+    const body = await res.json().catch(() => ({ detail: 'Account deletion failed.' }));
+    return { ok: false, error: body.detail || 'Account deletion failed.' };
+  } catch {
+    return { ok: false, error: 'Network error. Please try again.' };
+  }
+}
+
+export async function exportMyData(): Promise<Blob | null> {
+  try {
+    const res = await fetch(apiUrl('/api/v1/auth/export-data'), {
+      method: 'GET',
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) return null;
+    return await res.blob();
+  } catch {
+    return null;
+  }
+}
+
 export interface BillingStatus {
   provider: string;
   configured: boolean;

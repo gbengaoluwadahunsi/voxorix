@@ -449,6 +449,130 @@ class NeonDatabase:
             logger.exception("delete_auth_token failed")
             return False
 
+    def export_user_data(self, user_id: int) -> dict[str, Any] | None:
+        """Return every row tied to a user, so they can take their data with them (UK GDPR Art. 20)."""
+        if not self.is_configured:
+            return None
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT id, email, name, created_at, email_verified, email_verified_at "
+                        "FROM voxorix_users WHERE id = %s;",
+                        (user_id,),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        return None
+                    user = {
+                        "id": row[0],
+                        "email": row[1],
+                        "name": row[2] or "",
+                        "created_at": row[3].isoformat() if row[3] else None,
+                        "email_verified": bool(row[4]),
+                        "email_verified_at": row[5].isoformat() if row[5] else None,
+                    }
+                    cur.execute(
+                        """
+                        SELECT session_id, role_title, track, difficulty, mode, style,
+                               company_name, questions_json, created_at
+                          FROM voxorix_sessions WHERE user_id = %s
+                      ORDER BY created_at DESC;
+                        """,
+                        (user_id,),
+                    )
+                    sessions = [
+                        {
+                            "session_id": r[0],
+                            "role_title": r[1],
+                            "track": r[2],
+                            "difficulty": r[3],
+                            "mode": r[4],
+                            "style": r[5],
+                            "company_name": r[6],
+                            "questions": r[7],
+                            "created_at": r[8].isoformat() if r[8] else None,
+                        }
+                        for r in cur.fetchall()
+                    ]
+                    session_ids = [s["session_id"] for s in sessions]
+                    evaluations: list[dict[str, Any]] = []
+                    if session_ids:
+                        cur.execute(
+                            """
+                            SELECT session_id, question_id, question_text, transcript, score,
+                                   dimensions_json, feedback, improved_answer, coaching_message,
+                                   follow_up_question, provider, model, latency_ms,
+                                   delivery_json, created_at
+                              FROM voxorix_evaluations
+                             WHERE session_id = ANY(%s)
+                          ORDER BY created_at ASC;
+                            """,
+                            (session_ids,),
+                        )
+                        evaluations = [
+                            {
+                                "session_id": r[0],
+                                "question_id": r[1],
+                                "question_text": r[2],
+                                "transcript": r[3],
+                                "score": r[4],
+                                "dimensions": r[5],
+                                "feedback": r[6],
+                                "improved_answer": r[7],
+                                "coaching_message": r[8],
+                                "follow_up_question": r[9],
+                                "provider": r[10],
+                                "model": r[11],
+                                "latency_ms": r[12],
+                                "delivery": r[13],
+                                "created_at": r[14].isoformat() if r[14] else None,
+                            }
+                            for r in cur.fetchall()
+                        ]
+                    billing = self.get_billing(user_id)
+            return {
+                "user": user,
+                "sessions": sessions,
+                "evaluations": evaluations,
+                "billing": billing,
+            }
+        except Exception:
+            logger.exception("export_user_data failed for user_id=%s", user_id)
+            return None
+
+    def delete_user_and_data(self, user_id: int) -> bool:
+        """Hard-delete a user and everything tied to them (UK GDPR Art. 17).
+
+        voxorix_auth_tokens, voxorix_auth_action_tokens and voxorix_billing cascade on user delete.
+        Evaluations reference sessions by session_id (no FK), so we remove them first.
+        """
+        if not self.is_configured:
+            return False
+        if not self._ready:
+            self.init_schema()
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        DELETE FROM voxorix_evaluations
+                         WHERE session_id IN (
+                               SELECT session_id FROM voxorix_sessions WHERE user_id = %s
+                         );
+                        """,
+                        (user_id,),
+                    )
+                    cur.execute("DELETE FROM voxorix_sessions WHERE user_id = %s;", (user_id,))
+                    cur.execute("DELETE FROM voxorix_users WHERE id = %s;", (user_id,))
+            logger.info("deleted user_id=%s and all associated data", user_id)
+            return True
+        except Exception:
+            logger.exception("delete_user_and_data failed for user_id=%s", user_id)
+            return False
+
     def _fetch_billing(self, where_sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
         if not self.is_configured:
             return None

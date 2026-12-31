@@ -253,6 +253,15 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
               Back to sign in
             </button>
           )}
+
+          {(mode === 'register' || mode === 'login' || mode === 'magic') && (
+            <p className="pt-1 text-center text-[10.5px] leading-relaxed text-slate-500">
+              By continuing you agree to the{' '}
+              <a href="/terms" className="underline hover:text-slate-300">Terms</a>{' '}
+              and{' '}
+              <a href="/privacy" className="underline hover:text-slate-300">Privacy Policy</a>.
+            </p>
+          )}
         </form>
       </div>
     </div>
