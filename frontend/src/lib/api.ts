@@ -381,7 +381,9 @@ export async function fetchTtsAudio(text: string, interviewerId: string): Promis
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, interviewer_id: interviewerId }),
-        signal: AbortSignal.timeout(8000),
+        // NeuTTS Mini 1 downloads a ~160 MB model on first use; give it headroom
+        // on cold starts. Steady-state responses still land in well under a second.
+        signal: AbortSignal.timeout(45000),
       });
       if (!res.ok) return null;
       const blob = await res.blob();

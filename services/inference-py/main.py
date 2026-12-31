@@ -68,6 +68,21 @@ db = NeonDatabase()
 if db.is_configured:
     db.init_schema()
 
+
+@app.on_event("startup")
+async def _warm_neutts() -> None:
+    """Load NeuTTS Mini 1 in the background so the first request isn't slow.
+
+    Uses the on_event hook rather than lifespan to keep the change minimal;
+    a future refactor can migrate the whole app to FastAPI's lifespan API.
+    """
+    neutts = getattr(tts_adapter, "_neutts", None)
+    if neutts is None or not neutts.is_configured:
+        return
+    import asyncio
+
+    asyncio.create_task(asyncio.to_thread(neutts.ensure_loaded))
+
 # Lightweight in-memory session store for demo/prototype runs
 SESSIONS: dict[str, dict[str, Any]] = {}
 METRICS = {
@@ -804,13 +819,15 @@ class TtsRequest(BaseModel):
 
 @app.post("/api/v1/tts")
 async def synthesize_tts(req: TtsRequest) -> Response:
-    """Stream natural gender-matched persona voice audio (MP3)."""
+    """Return persona voice audio as a WAV, synthesised on-device by NeuTTS Mini 1."""
     if not tts_adapter.is_available or not (req.text or "").strip():
-        return Response(status_code=503, content=b"", media_type="audio/mpeg")
-    return StreamingResponse(
-        tts_adapter.stream_mp3(req.text, interviewer_id=req.interviewer_id),
-        media_type="audio/mpeg",
+        return Response(status_code=503, content=b"", media_type="audio/wav")
+    audio, media_type = await tts_adapter.synthesize(
+        req.text, interviewer_id=req.interviewer_id
     )
+    if not audio:
+        return Response(status_code=503, content=b"", media_type="audio/wav")
+    return Response(content=audio, media_type=media_type)
 
 
 @app.post("/api/v1/extract-context")

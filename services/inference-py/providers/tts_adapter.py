@@ -1,83 +1,57 @@
-"""Neural Text-to-Speech adapter using edge-tts with gender-matched Multilingual HD voices.
+"""TTS orchestration.
 
-Clean adapter interface so the backend can swap to CosyVoice 2, Fish Speech,
-or NVIDIA Riva Magpie on GPU infrastructure with zero frontend changes.
+NeuTTS Mini 1, running on-device (CPU) with three cloned voices. Kept behind a
+thin wrapper so main.py doesn't change when NVIDIA Riva Magpie is added for
+GPU inference later, and so the browser's speechSynthesis still has a clean
+hook if the server returns no audio.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import logging
 from typing import Any
 
+from providers.neutts_adapter import NeuTtsMiniAdapter, PERSONA_VOICES as NEUTTS_VOICES
 
-PERSONA_VOICES: dict[str, dict[str, str]] = {
-    "maya": {
-        "voice": "en-US-AvaMultilingualNeural",
-        "gender": "female",
-        "label": "Maya Lin (Warm US Female HD)",
-        "rate": "+2%",
-    },
-    "jonas": {
-        "voice": "en-US-AndrewMultilingualNeural",
-        "gender": "male",
-        "label": "Jonas Becker (Confident US Male HD)",
-        "rate": "+0%",
-    },
-    "amina": {
-        "voice": "en-GB-SoniaNeural",
-        "gender": "female",
-        "label": "Sophia Patel (Poised UK Female)",
-        "rate": "+2%",
-    },
-}
+logger = logging.getLogger("voxorix.tts")
 
 
-class NeuralTtsAdapter:
-    """Async edge-tts synthesizer with streaming MP3 output and per-persona voices."""
+class TtsAdapter:
+    """One-stop entry point for the FastAPI endpoint."""
 
     def __init__(self) -> None:
-        self._available: bool | None = None
+        self._neutts = NeuTtsMiniAdapter()
 
     @property
     def is_available(self) -> bool:
-        if self._available is not None:
-            return self._available
-        try:
-            import edge_tts  # noqa: F401
-            self._available = True
-        except Exception:
-            self._available = False
-        return self._available
+        return self._neutts.is_configured
 
     def status(self) -> dict[str, Any]:
         return {
-            "engine": "neural_edge_tts_hd" if self.is_available else "browser_synthesis_fallback",
-            "available": self.is_available,
-            "voices": {k: {"voice": v["voice"], "gender": v["gender"]} for k, v in PERSONA_VOICES.items()},
+            "primary": self._neutts.status(),
+            "voices": {
+                k: {"label": v["label"], "gender": v["gender"]}
+                for k, v in NEUTTS_VOICES.items()
+            },
         }
 
-    def voice_for(self, interviewer_id: str) -> dict[str, str]:
-        return PERSONA_VOICES.get((interviewer_id or "maya").lower(), PERSONA_VOICES["maya"])
+    async def synthesize(
+        self, text: str, interviewer_id: str = "maya"
+    ) -> tuple[bytes | None, str]:
+        """Return (audio_bytes, media_type), or (None, "") on failure.
 
-    async def stream_mp3(self, text: str, interviewer_id: str = "maya") -> AsyncIterator[bytes]:
+        NeuTTS Mini 1 returns WAV. If it fails (model not loaded, bad text), the
+        frontend falls back to the browser's speechSynthesis on its own.
+        """
         clean = (text or "").strip()
-        if not clean or not self.is_available:
-            return
-        cfg = self.voice_for(interviewer_id)
-        try:
-            import edge_tts
+        if not clean:
+            return None, ""
+        if self._neutts.is_configured:
+            wav = await self._neutts.synthesize_wav(clean, interviewer_id)
+            if wav:
+                return wav, "audio/wav"
+        return None, ""
 
-            communicate = edge_tts.Communicate(
-                text=clean,
-                voice=cfg["voice"],
-                rate=cfg["rate"],
-            )
-            async for chunk in communicate.stream():
-                if chunk.get("type") == "audio" and chunk.get("data"):
-                    yield chunk["data"]
-        except Exception as exc:
-            print(f"[tts_adapter] stream failed: {exc}")
 
-    async def synthesize_mp3(self, text: str, interviewer_id: str = "maya") -> bytes | None:
-        chunks = [c async for c in self.stream_mp3(text, interviewer_id=interviewer_id)]
-        return b"".join(chunks) if chunks else None
+# Backwards-compatible alias so main.py keeps importing NeuralTtsAdapter.
+NeuralTtsAdapter = TtsAdapter
