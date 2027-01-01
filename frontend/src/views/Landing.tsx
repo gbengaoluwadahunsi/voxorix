@@ -28,7 +28,7 @@ const PREVIEW_PROMPTS: Record<string, { track: string; prompt: string; scores: [
       ['Conciseness', 82],
     ],
   },
-  amina: {
+  sophia: {
     track: 'Investor Pitch Defense',
     prompt: '“If a hyperscaler copies your core workflow in six months, what keeps customers paying you?”',
     scores: [
@@ -58,7 +58,7 @@ const PRESSURE_TESTS = [
 ];
 
 export function Landing({ onNavigate, onQuickTrack }: LandingProps) {
-  const [activeId, setActiveId] = useState<'maya' | 'jonas' | 'amina'>('jonas');
+  const [activeId, setActiveId] = useState<'maya' | 'jonas' | 'sophia'>('jonas');
   const activePersona = INTERVIEWERS.find((p) => p.id === activeId) || INTERVIEWERS[1];
   const preview = PREVIEW_PROMPTS[activeId];
 

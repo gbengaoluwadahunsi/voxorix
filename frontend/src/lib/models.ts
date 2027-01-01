@@ -1,7 +1,7 @@
 import type { DeliveryMetrics } from './delivery';
 
 export interface Interviewer {
-  id: 'maya' | 'jonas' | 'amina';
+  id: 'maya' | 'jonas' | 'sophia';
   name: string;
   title: string;
   style: string;
@@ -23,7 +23,7 @@ export interface QuestionItem {
   id: number;
   text: string;
   role: string;
-  interviewerId: 'maya' | 'jonas' | 'amina';
+  interviewerId: 'maya' | 'jonas' | 'sophia';
   type: 'introduction' | 'behavioral' | 'technical';
   isFollowUp?: boolean;
 }
@@ -88,7 +88,7 @@ export const INTERVIEWERS: Interviewer[] = [
     accent: '#6E7BFF',
   },
   {
-    id: 'amina',
+    id: 'sophia',
     name: 'Sophia Patel',
     title: 'Principal Architect',
     style: 'Analytical & deep',
@@ -204,12 +204,12 @@ export function buildLocalQuestions(
     list = [...list.slice(0, -1), `Why is ${companyName} the right place for your next chapter as a ${role}?`];
   }
 
-  const order: Array<'maya' | 'jonas' | 'amina'> =
+  const order: Array<'maya' | 'jonas' | 'sophia'> =
     style.toLowerCase() === 'challenging'
-      ? ['jonas', 'amina', 'maya']
+      ? ['jonas', 'sophia', 'maya']
       : style.toLowerCase() === 'supportive'
-        ? ['maya', 'amina', 'jonas']
-        : ['maya', 'jonas', 'amina'];
+        ? ['maya', 'sophia', 'jonas']
+        : ['maya', 'jonas', 'sophia'];
 
   const count = length === 'quick' ? 3 : 5;
   return list.slice(0, count).map((text, idx) => ({

@@ -174,7 +174,18 @@ class NeuTtsMiniAdapter:
         """Synchronous: run on a worker thread via asyncio.to_thread."""
         if not self.ensure_loaded():
             return None
-        resolved = persona if persona in self._loaded_voices else next(iter(self._loaded_voices))
+        if persona in self._loaded_voices:
+            resolved = persona
+        else:
+            # Deterministic fallback in the PERSONA_VOICES declaration order
+            # (currently maya first) instead of set-iteration order, so an
+            # unknown persona never randomly lands on a voice of the wrong
+            # gender.
+            logger.warning("unknown persona %r, falling back", persona)
+            resolved = next(
+                (p for p in PERSONA_VOICES if p in self._loaded_voices),
+                next(iter(self._loaded_voices)),
+            )
         speaker = self._voice_key(resolved)
         try:
             audio = self._model.infer(text, speaker=speaker)

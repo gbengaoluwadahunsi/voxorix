@@ -175,9 +175,9 @@ QUESTION_BANKS: dict[str, list[str]] = {
 }
 
 PERSONA_ORDER = {
-    "supportive": ["maya", "amina", "jonas"],
-    "challenging": ["jonas", "amina", "maya"],
-    "balanced": ["maya", "jonas", "amina"],
+    "supportive": ["maya", "sophia", "jonas"],
+    "challenging": ["jonas", "sophia", "maya"],
+    "balanced": ["maya", "jonas", "sophia"],
 }
 
 

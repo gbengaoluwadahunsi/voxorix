@@ -718,7 +718,7 @@ export async function fetchRemoteSessions(): Promise<SessionRecord[]> {
   }
 }
 
-const INTERVIEWER_CYCLE: Array<'maya' | 'jonas' | 'amina'> = ['maya', 'jonas', 'amina'];
+const INTERVIEWER_CYCLE: Array<'maya' | 'jonas' | 'sophia'> = ['maya', 'jonas', 'sophia'];
 
 function parseRemoteSessionDetail(data: RemoteSessionDetail): SessionRecord {
   const original = Array.isArray(data.questions) ? data.questions : [];
