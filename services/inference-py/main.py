@@ -361,7 +361,11 @@ def _optional_user(authorization: str | None) -> dict[str, Any] | None:
     token = authorization.split(" ", 1)[1].strip()
     if not token:
         return None
-    return db.get_user_by_token_hash(hash_token(token))
+    user = db.get_user_by_token_hash(hash_token(token))
+    if user and not user.get("email_verified") and _is_admin(user):
+        if db.mark_email_verified(int(user["id"])):
+            user["email_verified"] = True
+    return user
 
 
 def _require_user(authorization: str | None) -> dict[str, Any]:
@@ -413,12 +417,19 @@ async def register(req: RegisterRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="Account storage is not configured")
     if db.get_user_by_email(email):
         raise HTTPException(status_code=409, detail="An account with this email already exists")
-    user = db.create_user(email, name, hash_password(req.password), email_verified=False)
+    is_admin_signup = email in ADMIN_EMAILS
+    user = db.create_user(email, name, hash_password(req.password), email_verified=is_admin_signup)
     if not user:
         raise HTTPException(status_code=503, detail="Could not create account; please try again")
     token = _issue_token(user["id"])
-    verification_sent, dev_link = await _send_verification_email(user)
-    logger.info("auth register user_id=%s verification_sent=%s", user["id"], verification_sent)
+    if is_admin_signup:
+        verification_sent, dev_link = True, None
+    else:
+        verification_sent, dev_link = await _send_verification_email(user)
+    logger.info(
+        "auth register user_id=%s admin=%s verification_sent=%s",
+        user["id"], is_admin_signup, verification_sent,
+    )
     response: dict[str, Any] = {
         "token": token,
         "user": _public_user(user),
